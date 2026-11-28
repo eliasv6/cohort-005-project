@@ -121,6 +121,11 @@ const notStartedCancel = (enrollmentId: number) => ({
   recipients: [String(base.user.id)],
 });
 
+// An Enrollment or a Completion also bumps the Instructor's Course Activity
+// summary (type 12); these tests are about the Student's nudges only.
+const nudgeTriggers = () =>
+  knock.triggers.filter((t) => t.workflow !== "course-activity");
+
 async function drain(at = DRAIN) {
   await drainOutbox(db, at, knock);
   expect(knock.rejected).toEqual([]);
@@ -134,7 +139,7 @@ describe("arming Not started (type 5)", () => {
     const enrollment = buy();
     await drain();
 
-    expect(knock.triggers).toEqual([
+    expect(nudgeTriggers()).toEqual([
       {
         workflow: "not-started",
         recipients: [student()],
@@ -167,7 +172,7 @@ describe("arming Not started (type 5)", () => {
     if (!result.ok) throw new Error(result.error);
     await drain();
 
-    expect(knock.triggers).toMatchObject([
+    expect(nudgeTriggers()).toMatchObject([
       {
         workflow: "not-started",
         recipients: [student()],
@@ -187,7 +192,7 @@ describe("a course with no lessons", () => {
     buy();
     await drain();
 
-    expect(knock.triggers).toEqual([]);
+    expect(nudgeTriggers()).toEqual([]);
   });
 });
 
@@ -242,7 +247,7 @@ describe("the first activity cancels Not started", () => {
 
     expect(knock.cancels).toEqual([notStartedCancel(enrollment.id)]);
     // The first activity also arms Inactive (its own tests cover that).
-    expect(knock.triggers.map((t) => t.workflow)).toEqual([
+    expect(nudgeTriggers().map((t) => t.workflow)).toEqual([
       "not-started",
       "inactive",
     ]);
@@ -303,7 +308,7 @@ describe("enrolling, then starting seconds later", () => {
     watch(intro, 3, at(4));
 
     await drain(at(6));
-    expect(knock.triggers.map((t) => t.workflow)).toEqual(["not-started"]);
+    expect(nudgeTriggers().map((t) => t.workflow)).toEqual(["not-started"]);
     expect(knock.cancels).toEqual([]);
 
     await drain(at(15));
@@ -320,7 +325,7 @@ describe("enrolling, then starting seconds later", () => {
 
     knock.failNext("trigger");
     await drain(at(5));
-    expect(knock.triggers).toEqual([]);
+    expect(nudgeTriggers()).toEqual([]);
     expect(knock.cancels).toEqual([]);
 
     // The trigger retries 30 s after it failed; the cancel waits behind it.
@@ -328,7 +333,7 @@ describe("enrolling, then starting seconds later", () => {
     expect(knock.cancels).toEqual([]);
 
     await drain(at(35));
-    expect(knock.triggers.map((t) => t.workflow)).toEqual(["not-started"]);
+    expect(nudgeTriggers().map((t) => t.workflow)).toEqual(["not-started"]);
     expect(knock.cancels).toEqual([]);
 
     await drain(at(45));
@@ -355,7 +360,7 @@ describe("Completed cancels Not started", () => {
     deleteLesson(db, DAY_LATER, { lessonId: select });
     await drain(DAY_LATER);
 
-    expect(knock.triggers.map((t) => t.workflow)).toEqual([
+    expect(nudgeTriggers().map((t) => t.workflow)).toEqual([
       "not-started",
       "course-completed",
     ]);

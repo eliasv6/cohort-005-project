@@ -19,6 +19,7 @@ export {
   questionPosted,
   replyPosted,
 } from "./notifications/discussion.server";
+export { ratingSaved } from "./notifications/course-activity.server";
 export {
   announcedLessonDeleted,
   announcementSent,
@@ -77,10 +78,12 @@ export {
 export {
   KnockApiError,
   type CancelRequest,
+  type ArchiveMessagesRequest,
   type BulkArchiveRequest,
   type BulkReadRequest,
   type KnockCategoryPreferences,
   type KnockTransport,
+  type ListUnreadMessagesRequest,
   type TriggerRequest,
 } from "./notifications/transport.server";
 export {

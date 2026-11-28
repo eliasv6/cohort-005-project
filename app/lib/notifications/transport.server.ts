@@ -10,8 +10,8 @@ import type { KnockConfig } from "./config.server";
 //
 // Each Knock operation the spec needs becomes one method here, added by the
 // ticket that first needs it: trigger, cancel, bulk archive of Unread, bulk
-// read, category preferences and identify (now), then list Unread messages
-// and archive by message ids.
+// read, category preferences, identify, list Unread messages and archive by
+// message ids.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
 /** A recipient or actor, identified inline on the call. */
@@ -62,6 +62,22 @@ export type BulkReadRequest = {
   olderThan: string;
 };
 
+/**
+ * One recipient's **Unread** feed messages from one workflow whose trigger
+ * data matches every pair in `triggerData`.
+ */
+export type ListUnreadMessagesRequest = {
+  recipientId: string;
+  workflow: WorkflowKey;
+  /** Flat id filters, e.g. `{ course_id: "3" }`. */
+  triggerData: Record<string, string>;
+};
+
+export type ArchiveMessagesRequest = {
+  /** Knock message ids, from `listUnreadMessages`. Must not be empty. */
+  messageIds: string[];
+};
+
 /** One category's setting: plain on/off, or per channel type (`in_app_feed`, later `email`). */
 export type KnockCategorySetting = NonNullable<
   Knock.UserSetPreferencesParams["categories"]
@@ -103,6 +119,10 @@ export interface KnockTransport {
   ): Promise<KnockCategoryPreferences>;
   /** Creates or updates the user in Knock, as an inline identify on a trigger does. */
   identifyUser(user: KnockUser): Promise<void>;
+  /** The ids of a recipient's matching Unread messages, newest first. */
+  listUnreadMessages(request: ListUnreadMessagesRequest): Promise<string[]>;
+  /** Archives these exact messages. */
+  archiveMessages(request: ArchiveMessagesRequest): Promise<void>;
 }
 
 /**
@@ -265,6 +285,39 @@ export function knockTransport(config: KnockConfig): KnockTransport {
           name: user.name,
           ...(user.email ? { email: user.email } : {}),
         });
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async listUnreadMessages(request) {
+      try {
+        const ids: string[] = [];
+        // Iterating fetches every page, not just the first.
+        for await (const message of knock.users.listMessages(
+          request.recipientId,
+          {
+            source: request.workflow,
+            engagement_status: ["unread"],
+            trigger_data: JSON.stringify(request.triggerData),
+            channel_id: config.feedChannelId,
+            page_size: 50,
+          }
+        )) {
+          ids.push(message.id);
+        }
+        return ids;
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async archiveMessages(request) {
+      if (request.messageIds.length === 0) {
+        throw new Error("archiveMessages needs at least one message id");
+      }
+      try {
+        await knock.messages.batch.archive({ message_ids: request.messageIds });
       } catch (error) {
         throw toKnockApiError(error);
       }

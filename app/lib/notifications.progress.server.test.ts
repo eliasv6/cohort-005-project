@@ -85,11 +85,13 @@ function getEnrollment(id: number) {
     .get();
 }
 
+/** The Your progress triggers (a Completion also bumps Course Activity). */
 async function sent() {
   await drainOutbox(db, DRAIN, knock);
   expect(knock.rejected).toEqual([]);
-  // A completion is activity, so it also arms Inactive: that has its own tests.
-  return knock.triggers.filter((t) => t.workflow !== "inactive");
+  return knock.triggers.filter(
+    ({ workflow }) => workflow === "halfway" || workflow === "course-completed"
+  );
 }
 
 const student = () => ({

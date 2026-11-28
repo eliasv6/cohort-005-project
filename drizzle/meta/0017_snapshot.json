@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d789e1e1-e2a3-4720-92ad-e6f64f7e586b",
+  "id": "fe9503e6-2eca-4940-bc7a-9cf8938d962c",
   "prevId": "7b7e72ae-9948-464f-99c5-3a64435d27ec",
   "tables": {
     "announcement_lessons": {
@@ -459,6 +459,119 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "course_activity": {
+      "name": "course_activity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "instructor_id": {
+          "name": "instructor_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "course_id": {
+          "name": "course_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "since": {
+          "name": "since",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "new_enrollments": {
+          "name": "new_enrollments",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "completions": {
+          "name": "completions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "sent_new_enrollments": {
+          "name": "sent_new_enrollments",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "sent_completions": {
+          "name": "sent_completions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "pending_since": {
+          "name": "pending_since",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "course_activity_instructor_course_unique": {
+          "name": "course_activity_instructor_course_unique",
+          "columns": [
+            "instructor_id",
+            "course_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "course_activity_instructor_id_users_id_fk": {
+          "name": "course_activity_instructor_id_users_id_fk",
+          "tableFrom": "course_activity",
+          "tableTo": "users",
+          "columnsFrom": [
+            "instructor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "course_activity_course_id_courses_id_fk": {
+          "name": "course_activity_course_id_courses_id_fk",
+          "tableFrom": "course_activity",
+          "tableTo": "courses",
+          "columnsFrom": [
+            "course_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "course_ratings": {
       "name": "course_ratings",
       "columns": {
@@ -739,29 +852,6 @@
         },
         "last_active_at": {
           "name": "last_active_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "inactive_nudges_used": {
-          "name": "inactive_nudges_used",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "inactive_generation": {
-          "name": "inactive_generation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "inactive_armed_at": {
-          "name": "inactive_armed_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

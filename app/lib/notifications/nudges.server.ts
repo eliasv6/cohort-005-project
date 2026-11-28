@@ -8,6 +8,7 @@ import {
   modules,
 } from "~/db/schema";
 import type { Queryable } from "~/db/types";
+import { bumpCourseActivity } from "./course-activity.server";
 import { enqueueCancel, enqueueTrigger, enrollmentLane } from "./outbox.server";
 
 // ─── Time-based nudges ───
@@ -364,13 +365,28 @@ function triggerInactive(
 
 // ─── Event functions ───
 
-/** Enrollment created (Individual Purchase or Seat claimed): arms Not started. */
+/**
+ * Enrollment created (Individual Purchase or Seat claimed): arms Not started
+ * and bumps the Instructor's Course Activity summary (type 12).
+ */
 export function enrollmentCreated(
   tx: Queryable,
   now: Date,
   input: { enrollmentId: number }
 ) {
+  const enrollment = tx
+    .select({ userId: enrollments.userId, courseId: enrollments.courseId })
+    .from(enrollments)
+    .where(eq(enrollments.id, input.enrollmentId))
+    .get();
+  if (!enrollment) throw new Error("Enrollment not found");
+
   armNudges(tx, now, input.enrollmentId, NOTHING_ARMED);
+  bumpCourseActivity(tx, now, {
+    courseId: enrollment.courseId,
+    actorId: enrollment.userId,
+    newEnrollments: 1,
+  });
 }
 
 /**

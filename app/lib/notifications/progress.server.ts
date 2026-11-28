@@ -8,6 +8,7 @@ import {
   modules,
 } from "~/db/schema";
 import type { Queryable } from "~/db/types";
+import { bumpCourseActivity } from "./course-activity.server";
 import { armNudges, planNudges } from "./nudges.server";
 import { enqueueTrigger } from "./outbox.server";
 
@@ -105,6 +106,11 @@ function recheckEnrollment(
   };
 
   if (reachedCompleted) {
+    bumpCourseActivity(tx, now, {
+      courseId: course.id,
+      actorId: enrollment.userId,
+      completions: 1,
+    });
     const latest = latestCompletion(courseLessons, completions);
     enqueueTrigger(tx, now, {
       workflow: "course-completed",

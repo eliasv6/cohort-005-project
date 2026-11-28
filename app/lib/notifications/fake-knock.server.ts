@@ -10,8 +10,10 @@ import {
   type CancelRequest,
   type KnockCategoryPreferences,
   type KnockCategorySetting,
+  type ArchiveMessagesRequest,
   type KnockTransport,
   type KnockUser,
+  type ListUnreadMessagesRequest,
   type TriggerRequest,
 } from "./transport.server";
 
@@ -40,7 +42,9 @@ export type FakeOperation =
   | "bulkRead"
   | "getCategoryPreferences"
   | "setCategoryPreferences"
-  | "identifyUser";
+  | "identifyUser"
+  | "listUnreadMessages"
+  | "archiveMessages";
 
 /** One recipient's copy of a triggered Notification. */
 export type FakeMessage = {
@@ -73,6 +77,10 @@ export type FakeKnock = KnockTransport & {
   }[];
   /** Users identified by `identifyUser`, in order (not inline identifies). */
   readonly identifies: KnockUser[];
+  /** Listings of a recipient's Unread messages, in order. */
+  readonly unreadListings: ListUnreadMessagesRequest[];
+  /** Accepted archives by message id, in order. */
+  readonly messageArchives: ArchiveMessagesRequest[];
   /**
    * Sets a user's stored categories directly, as the Knock dashboard would,
    * and marks the user identified. Not recorded in `preferenceWrites`.
@@ -127,6 +135,8 @@ export function createFakeKnock(): FakeKnock {
   const messages: FakeMessage[] = [];
   const preferenceWrites: FakeKnock["preferenceWrites"] = [];
   const identifies: KnockUser[] = [];
+  const unreadListings: ListUnreadMessagesRequest[] = [];
+  const messageArchives: ArchiveMessagesRequest[] = [];
   const identified = new Set<string>();
   const preferences = new Map<string, KnockCategoryPreferences>();
   const failures: Record<FakeOperation, KnockApiError[]> = {
@@ -137,6 +147,8 @@ export function createFakeKnock(): FakeKnock {
     getCategoryPreferences: [],
     setCategoryPreferences: [],
     identifyUser: [],
+    listUnreadMessages: [],
+    archiveMessages: [],
   };
   const runsByIdempotencyKey = new Map<string, string>();
   let nextRunId = 1;
@@ -165,6 +177,8 @@ export function createFakeKnock(): FakeKnock {
     bulkReads,
     preferenceWrites,
     identifies,
+    unreadListings,
+    messageArchives,
     feed,
 
     seedPreferences(userId, categories) {
@@ -324,6 +338,42 @@ export function createFakeKnock(): FakeKnock {
       if (failure) throw failure;
       identifies.push(user);
       identified.add(user.id);
+    },
+
+    async listUnreadMessages(request) {
+      const failure = failures.listUnreadMessages.shift();
+      if (failure) throw failure;
+
+      unreadListings.push(request);
+      const filters = Object.entries(request.triggerData);
+      return messages
+        .filter(
+          (message) =>
+            message.recipientId === request.recipientId &&
+            message.workflow === request.workflow &&
+            !message.read &&
+            !message.archived &&
+            filters.every(([key, value]) => message.data[key] === value)
+        )
+        .map((message) => message.id)
+        .reverse();
+    },
+
+    async archiveMessages(request) {
+      const failure = failures.archiveMessages.shift();
+      if (failure) throw failure;
+
+      if (request.messageIds.length === 0) {
+        throw new KnockApiError(
+          "Fake Knock refused an archive with no message ids",
+          { status: 422, code: "invalid_params" }
+        );
+      }
+      messageArchives.push(request);
+      const ids = new Set(request.messageIds);
+      for (const message of messages) {
+        if (ids.has(message.id)) message.archived = true;
+      }
     },
   };
 }
