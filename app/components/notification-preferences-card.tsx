@@ -21,7 +21,9 @@ import {
 // straight away, then PUTs, and rolls back if saving fails. Platform Admins
 // don't get the card. Key it on the user id, so a DevUI user switch refetches.
 //
-// #41 adds the per-course Motivation mutes under "Your progress".
+// Under "Your progress", a Student sees the courses they muted from Inbox
+// rows, each with Unmute. Unmuting waits for the server, which re-arms that
+// course's nudges, then drops the course from the list.
 
 const ENDPOINT = "/api/notifications/preferences";
 
@@ -58,12 +60,13 @@ const LABELS: Record<
 };
 
 type Categories = NotificationPreferences["categories"];
+type MutedCourses = NotificationPreferences["courses"];
 
 type CardState =
   | { status: "loading" }
   | { status: "error" }
   | { status: "unconfigured" }
-  | { status: "ready"; categories: Categories };
+  | { status: "ready"; categories: Categories; courses: MutedCourses };
 
 async function requestPreferences(
   init?: RequestInit
@@ -111,7 +114,11 @@ export function NotificationPreferencesCard({
       confirmed.current = new Map(
         result.categories.map((entry) => [entry.category, entry.muted])
       );
-      setState({ status: "ready", categories: result.categories });
+      setState({
+        status: "ready",
+        categories: result.categories,
+        courses: result.courses,
+      });
     } catch {
       setState({ status: "error" });
     }
@@ -171,6 +178,34 @@ export function NotificationPreferencesCard({
     []
   );
 
+  const [unmuting, setUnmuting] = useState<ReadonlySet<number>>(new Set());
+
+  const unmuteCourse = useCallback(async (courseId: number) => {
+    setUnmuting((current) => new Set(current).add(courseId));
+    const update: PreferenceUpdate = { kind: "course", courseId, muted: false };
+    try {
+      const result = await requestPreferences({
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(update),
+      });
+      if (result === "unconfigured") throw new Error("Knock is not configured");
+      setState((current) =>
+        current.status === "ready"
+          ? { ...current, courses: result.courses }
+          : current
+      );
+    } catch {
+      toast.error("Couldn't unmute that course. Try again.");
+    } finally {
+      setUnmuting((current) => {
+        const next = new Set(current);
+        next.delete(courseId);
+        return next;
+      });
+    }
+  }, []);
+
   return (
     <Card className="mt-8 max-w-md">
       <CardHeader>
@@ -197,7 +232,10 @@ export function NotificationPreferencesCard({
               if (!label) return null;
               const id = `notification-category-${category}`;
               return (
-                <li key={category} className="flex items-start gap-4">
+                <li
+                  key={category}
+                  className="flex flex-wrap items-start gap-x-4 gap-y-3"
+                >
                   <div className="flex-1 space-y-1">
                     <Label htmlFor={id}>{label.title}</Label>
                     <p
@@ -214,6 +252,13 @@ export function NotificationPreferencesCard({
                     onCheckedChange={(on) => void change(category, !on)}
                     aria-describedby={`${id}-description`}
                   />
+                  {category === "motivation" && role === "student" && (
+                    <MutedCourseList
+                      courses={state.courses}
+                      unmuting={unmuting}
+                      onUnmute={(courseId) => void unmuteCourse(courseId)}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -221,6 +266,44 @@ export function NotificationPreferencesCard({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function MutedCourseList({
+  courses,
+  unmuting,
+  onUnmute,
+}: {
+  courses: MutedCourses;
+  unmuting: ReadonlySet<number>;
+  onUnmute: (courseId: number) => void;
+}) {
+  if (courses.length === 0) return null;
+  return (
+    <div className="basis-full rounded-md border bg-muted/30 px-3 py-2">
+      <p className="text-xs font-medium text-muted-foreground">
+        Muted for these courses
+      </p>
+      <ul className="mt-1 divide-y">
+        {courses.map((course) => (
+          <li
+            key={course.courseId}
+            className="flex items-center justify-between gap-3 py-1.5"
+          >
+            <span className="min-w-0 truncate text-sm">{course.title}</span>
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={unmuting.has(course.courseId)}
+              onClick={() => onUnmute(course.courseId)}
+              aria-label={`Unmute ${course.title}`}
+            >
+              Unmute
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

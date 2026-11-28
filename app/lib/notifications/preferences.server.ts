@@ -4,6 +4,11 @@ import { UserRole, users } from "~/db/schema";
 import type { Queryable } from "~/db/types";
 import type { NotificationCategory } from "./catalogue";
 import {
+  courseMotivationMuted,
+  courseMotivationUnmuted,
+  mutedCourses,
+} from "./nudges.server";
+import {
   mutableCategories,
   notificationPreferencesSchema,
   preferenceUpdateSchema,
@@ -30,8 +35,11 @@ import {
 // with Knock's `merge` strategy. Writes for one user run one at a time, so two
 // quick switches can't each write back a copy missing the other's change.
 //
-// #41 adds per-course Motivation mutes here: a `courses` list on the response
-// and a `kind: "course"` update, which go through the outbox instead.
+// Per-course Motivation mutes live in Cadence, on the Enrollment, and are
+// listed as `courses` on every response. A `kind: "course"` update writes the
+// flag and enqueues its cancels and re-arms through the outbox, on the
+// Enrollment's lane, in one transaction. It reads the categories from Knock
+// first, so a Knock failure writes nothing.
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -81,14 +89,16 @@ function withFeed(
 }
 
 function respond(
-  role: PreferenceRole,
+  db: Queryable,
+  recipient: Recipient,
   categories: KnockCategoryPreferences
 ): Response {
   const body: NotificationPreferences = notificationPreferencesSchema.parse({
-    categories: mutableCategories[role].map((category) => ({
+    categories: mutableCategories[recipient.role].map((category) => ({
       category,
       muted: isFeedMuted(categories[category]),
     })),
+    courses: mutedCourses(db, recipient.id),
   });
   return Response.json(body, { headers: NO_STORE });
 }
@@ -145,19 +155,22 @@ export async function getNotificationPreferences(
     (await callKnock(() =>
       transport.getCategoryPreferences(String(recipient.id))
     )) ?? {};
-  return respond(recipient.role, categories);
+  return respond(db, recipient, categories);
 }
 
 /**
- * PUT: mutes or unmutes one category for the session user and returns every
- * switch as stored. A thrown 400 for a body that isn't a `PreferenceUpdate` or
- * names a category the user's role can't mute; otherwise as the GET.
+ * PUT: mutes or unmutes one category, or Your progress for one course, for
+ * the session user and returns every switch as stored. A thrown 400 for a
+ * body that isn't a `PreferenceUpdate`, names a category the user's role
+ * can't mute, or a course the user has no Enrollment on; otherwise as the
+ * GET. `now` is the course mute's clock.
  */
 export async function updateNotificationPreferences(
   db: Queryable,
   userId: number | null,
   body: unknown,
-  transport: KnockTransport | null
+  transport: KnockTransport | null,
+  now: Date = new Date()
 ): Promise<Response> {
   if (userId === null) {
     throw data("Select a user from the DevUI panel.", {
@@ -173,6 +186,28 @@ export async function updateNotificationPreferences(
     throw data("Invalid preference update.", { status: 400, headers: NO_STORE });
   }
   const update = parsed.data;
+
+  if (update.kind === "course") {
+    // Any non-admin with an Enrollment can mute a course, Instructors too.
+    const categories =
+      (await callKnock(() =>
+        transport.getCategoryPreferences(String(recipient.id))
+      )) ?? {};
+    const input = { userId: recipient.id, courseId: update.courseId };
+    const enrolled = db.transaction((tx) =>
+      update.muted
+        ? courseMotivationMuted(tx, now, input)
+        : courseMotivationUnmuted(tx, now, input)
+    );
+    if (enrolled === 0) {
+      throw data("You have no Enrollment on this course.", {
+        status: 400,
+        headers: NO_STORE,
+      });
+    }
+    return respond(db, recipient, categories);
+  }
+
   const allowed: readonly NotificationCategory[] =
     mutableCategories[recipient.role];
   if (!allowed.includes(update.category)) {
@@ -203,5 +238,5 @@ export async function updateNotificationPreferences(
       });
     })
   );
-  return respond(recipient.role, stored);
+  return respond(db, recipient, stored);
 }

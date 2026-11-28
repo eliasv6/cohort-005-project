@@ -29,6 +29,12 @@ import {
 // recipient who muted the type's category for the in-app feed gets no
 // message, unless the type overrides preferences.
 //
+// A time-based nudge (Not started, Inactive) waits in its delay steps, as in
+// Knock: it reaches the feed only when a test ends the delay with
+// `endDelaysDueBy(at)`. Preferences are read then, not at trigger time
+// (Knock re-reads them when a delay ends), and a cancelled run delivers
+// nothing.
+//
 // Preferences are modelled at their most destructive: a write replaces the
 // whole `categories` object. And a user Knock has never identified (no
 // trigger, no identify) has no preference set: reading one returns null, and
@@ -91,6 +97,12 @@ export type FakeKnock = KnockTransport & {
   /** Marks every message in a recipient's feed read, as the Inbox would. */
   readFeed(recipientId: string): void;
   /**
+   * Ends every delay step due at or before `at`, oldest first: each step of
+   * a run that wasn't cancelled puts its message in the feed, if the
+   * recipient's preferences allow it now.
+   */
+  endDelaysDueBy(at: Date): void;
+  /**
    * Makes the next call to `operation` throw `error` instead (default: a 503).
    * Calls queue up: script several to fail several attempts in a row. Script
    * a 429 with `retryAfterMs`, a 4xx with Knock's `code` (for example 404
@@ -100,6 +112,29 @@ export type FakeKnock = KnockTransport & {
   /** Drops every scripted failure still queued: Knock has recovered. */
   clearFailures(): void;
 };
+
+/** A delay step of a time-based nudge run, waiting for its due time. */
+type DelayedStep = {
+  request: TriggerRequest;
+  recipientId: string;
+  dueAt: string;
+  state: "waiting" | "ended" | "cancelled";
+};
+
+/**
+ * The due times of a trigger's delay steps (a null step is skipped), or null
+ * for a workflow with no delay.
+ */
+function delayDueTimes(request: TriggerRequest): string[] | null {
+  const steps =
+    request.workflow === "not-started"
+      ? [request.data.due_at]
+      : request.workflow === "inactive"
+        ? [request.data.first_due_at, request.data.second_due_at]
+        : null;
+  if (steps === null) return null;
+  return steps.filter((dueAt): dueAt is string => typeof dueAt === "string");
+}
 
 function validate(request: TriggerRequest): string | null {
   if (!isWorkflowKey(request.workflow)) {
@@ -133,6 +168,7 @@ export function createFakeKnock(): FakeKnock {
   const bulkArchives: BulkArchiveRequest[] = [];
   const bulkReads: BulkReadRequest[] = [];
   const messages: FakeMessage[] = [];
+  const delayed: DelayedStep[] = [];
   const preferenceWrites: FakeKnock["preferenceWrites"] = [];
   const identifies: KnockUser[] = [];
   const unreadListings: ListUnreadMessagesRequest[] = [];
@@ -169,6 +205,19 @@ export function createFakeKnock(): FakeKnock {
     return setting.channel_types?.in_app_feed !== false;
   };
 
+  const deliver = (request: TriggerRequest, recipientId: string) => {
+    const type: NotificationType = notificationCatalogue[request.workflow];
+    if (!feedAllowed(recipientId, type)) return;
+    messages.push({
+      id: `fake-message-${nextMessageId++}`,
+      workflow: request.workflow,
+      recipientId,
+      data: request.data,
+      read: false,
+      archived: false,
+    });
+  };
+
   return {
     triggers,
     rejected,
@@ -188,6 +237,19 @@ export function createFakeKnock(): FakeKnock {
 
     readFeed(recipientId) {
       for (const message of feed(recipientId)) message.read = true;
+    },
+
+    endDelaysDueBy(at) {
+      const due = delayed
+        .filter(
+          (step) =>
+            step.state === "waiting" && Date.parse(step.dueAt) <= at.getTime()
+        )
+        .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+      for (const step of due) {
+        step.state = "ended";
+        deliver(step.request, step.recipientId);
+      }
     },
 
     failNext(operation, error) {
@@ -227,17 +289,19 @@ export function createFakeKnock(): FakeKnock {
       for (const user of [...request.recipients, request.actor]) {
         if (user) identified.add(user.id);
       }
-      const type: NotificationType = notificationCatalogue[request.workflow];
+      const dueTimes = delayDueTimes(request);
       for (const recipient of request.recipients) {
-        if (!feedAllowed(recipient.id, type)) continue;
-        messages.push({
-          id: `fake-message-${nextMessageId++}`,
-          workflow: request.workflow,
-          recipientId: recipient.id,
-          data: request.data,
-          read: false,
-          archived: false,
-        });
+        if (dueTimes === null) deliver(request, recipient.id);
+        else {
+          for (const dueAt of dueTimes) {
+            delayed.push({
+              request,
+              recipientId: recipient.id,
+              dueAt,
+              state: "waiting",
+            });
+          }
+        }
       }
       return { workflowRunId };
     },
@@ -259,6 +323,18 @@ export function createFakeKnock(): FakeKnock {
         );
       }
       cancels.push(request);
+      // Only a run still waiting in a delay can be cancelled.
+      for (const step of delayed) {
+        if (
+          step.state === "waiting" &&
+          step.request.workflow === request.workflow &&
+          step.request.cancellationKey === request.cancellationKey &&
+          (request.recipients === null ||
+            request.recipients.includes(step.recipientId))
+        ) {
+          step.state = "cancelled";
+        }
+      }
     },
 
     async bulkArchive(request) {

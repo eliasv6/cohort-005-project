@@ -6,9 +6,9 @@ import type { NotificationCategory } from "./catalogue";
 // sides parse them: the server its request, the settings card its response.
 // No server imports here, so the card can import it.
 //
-// Category mutes live in Knock. Per-course Motivation mutes (#41) live in
-// Cadence: they join as a `courses` list on the response and a
-// `kind: "course"` member of the update union.
+// Category mutes live in Knock. Per-course Motivation mutes live in Cadence
+// (a flag on the Enrollment): the response lists the muted courses as
+// `courses`, and the update union has a `kind: "course"` member.
 
 export type PreferenceRole = "student" | "instructor";
 
@@ -31,6 +31,10 @@ export const notificationPreferencesSchema = z
     categories: z.array(
       z.object({ category, muted: z.boolean() }).strict()
     ),
+    /** The courses whose progress Notifications are muted, by title. */
+    courses: z.array(
+      z.object({ courseId: z.number().int(), title: z.string() }).strict()
+    ),
   })
   .strict();
 
@@ -40,6 +44,14 @@ export type NotificationPreferences = z.infer<
 
 export const preferenceUpdateSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("category"), category, muted: z.boolean() }).strict(),
+  // Your progress for one course (Not started, Inactive, halfway, Completed).
+  z
+    .object({
+      kind: z.literal("course"),
+      courseId: z.number().int().positive(),
+      muted: z.boolean(),
+    })
+    .strict(),
 ]);
 
 export type PreferenceUpdate = z.infer<typeof preferenceUpdateSchema>;
