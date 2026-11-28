@@ -4,6 +4,7 @@ import { cn } from "~/lib/utils";
 import { UserRole } from "~/db/schema";
 import { UserAvatar } from "~/components/user-avatar";
 import {
+  BellRing,
   BookOpen,
   ChartColumn,
   LayoutDashboard,
@@ -43,6 +44,8 @@ interface SidebarProps {
   isTeamAdmin?: boolean;
   /** The bell, rendered in the footer just above the account row. */
   notificationsItem?: React.ReactNode;
+  /** Stuck or failed notification outbox rows, for a Platform Admin. */
+  outboxProblemCount?: number;
 }
 
 interface NavItem {
@@ -50,6 +53,8 @@ interface NavItem {
   to: string;
   icon: React.ReactNode;
   roles: UserRole[] | "all";
+  /** Shows the outbox problem count beside the label while it is above 0. */
+  showsOutboxProblemCount?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -107,6 +112,13 @@ const navItems: NavItem[] = [
     icon: <Receipt className="size-4" />,
     roles: [UserRole.Admin],
   },
+  {
+    label: "Notification Outbox",
+    to: "/admin/notifications",
+    icon: <BellRing className="size-4" />,
+    roles: [UserRole.Admin],
+    showsOutboxProblemCount: true,
+  },
 ];
 
 function isVisible(item: NavItem, role: UserRole | null): boolean {
@@ -120,6 +132,7 @@ export function Sidebar({
   recentCourses = [],
   isTeamAdmin = false,
   notificationsItem = null,
+  outboxProblemCount = 0,
 }: SidebarProps) {
   const currentUserRole = currentUser?.role ?? null;
   const [isDark, setIsDark] = useState(false);
@@ -163,6 +176,14 @@ export function Sidebar({
             >
               {item.icon}
               {item.label}
+              {item.showsOutboxProblemCount && outboxProblemCount > 0 && (
+                <span
+                  className="ml-auto rounded-full bg-destructive px-1.5 py-0.5 text-xs font-semibold leading-none text-white"
+                  aria-label={`${outboxProblemCount} stuck or failed`}
+                >
+                  {outboxProblemCount}
+                </span>
+              )}
             </NavLink>
           ))}
         {isTeamAdmin && (

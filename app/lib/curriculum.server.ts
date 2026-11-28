@@ -68,7 +68,8 @@ function removeQuizzes(tx: Tx, lessonId: number) {
  * The one place a lesson is deleted. Its Student data goes with it: lesson
  * progress, watch events and quiz data are deleted, and its comments are
  * soft-deleted and detached from it, so read Notifications about them still
- * show the deleted state.
+ * show the deleted state. Unread ones about a newly soft-deleted comment are
+ * archived, as when the comment is deleted on its own.
  */
 function removeLesson(tx: Tx, now: Date, lessonId: number): Lesson | undefined {
   tx.delete(lessonProgress).where(eq(lessonProgress.lessonId, lessonId)).run();
@@ -76,10 +77,15 @@ function removeLesson(tx: Tx, now: Date, lessonId: number): Lesson | undefined {
     .where(eq(videoWatchEvents.lessonId, lessonId))
     .run();
   removeQuizzes(tx, lessonId);
-  tx.update(comments)
+  const softDeleted = tx
+    .update(comments)
     .set({ deletedAt: now.toISOString() })
     .where(and(eq(comments.lessonId, lessonId), isNull(comments.deletedAt)))
-    .run();
+    .returning({ id: comments.id })
+    .all();
+  for (const comment of softDeleted) {
+    notifications.commentSoftDeleted(tx, now, { commentId: comment.id });
+  }
   tx.update(comments)
     .set({ lessonId: null })
     .where(eq(comments.lessonId, lessonId))

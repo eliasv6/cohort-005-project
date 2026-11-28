@@ -7,6 +7,7 @@ import {
   KnockApiError,
   type BulkArchiveRequest,
   type BulkReadRequest,
+  type CancelRequest,
   type KnockTransport,
   type TriggerRequest,
 } from "./transport.server";
@@ -21,7 +22,7 @@ import {
 // It also keeps a small feed: each accepted trigger puts one message in each
 // recipient's feed, so tests can check what an archive leaves behind.
 
-export type FakeOperation = "trigger" | "bulkArchive" | "bulkRead";
+export type FakeOperation = "trigger" | "cancel" | "bulkArchive" | "bulkRead";
 
 /** One recipient's copy of a triggered Notification. */
 export type FakeMessage = {
@@ -38,6 +39,8 @@ export type FakeKnock = KnockTransport & {
   readonly triggers: TriggerRequest[];
   /** Triggers the fake refused, with the reason. */
   readonly rejected: { request: TriggerRequest; reason: string }[];
+  /** Accepted cancels, in the order Knock received them. */
+  readonly cancels: CancelRequest[];
   /** Accepted bulk archives of Unread messages, in order. */
   readonly bulkArchives: BulkArchiveRequest[];
   /**
@@ -51,9 +54,13 @@ export type FakeKnock = KnockTransport & {
   readFeed(recipientId: string): void;
   /**
    * Makes the next call to `operation` throw `error` instead (default: a 503).
-   * Calls queue up: script several to fail several attempts in a row.
+   * Calls queue up: script several to fail several attempts in a row. Script
+   * a 429 with `retryAfterMs`, a 4xx with Knock's `code` (for example 404
+   * `workflow_missing`), or no `status` for a network failure.
    */
   failNext(operation: FakeOperation, error?: KnockApiError): void;
+  /** Drops every scripted failure still queued: Knock has recovered. */
+  clearFailures(): void;
 };
 
 function validate(request: TriggerRequest): string | null {
@@ -84,11 +91,13 @@ function validate(request: TriggerRequest): string | null {
 export function createFakeKnock(): FakeKnock {
   const triggers: TriggerRequest[] = [];
   const rejected: FakeKnock["rejected"] = [];
+  const cancels: CancelRequest[] = [];
   const bulkArchives: BulkArchiveRequest[] = [];
   const bulkReads: BulkReadRequest[] = [];
   const messages: FakeMessage[] = [];
   const failures: Record<FakeOperation, KnockApiError[]> = {
     trigger: [],
+    cancel: [],
     bulkArchive: [],
     bulkRead: [],
   };
@@ -104,6 +113,7 @@ export function createFakeKnock(): FakeKnock {
   return {
     triggers,
     rejected,
+    cancels,
     bulkArchives,
     bulkReads,
     feed,
@@ -119,6 +129,10 @@ export function createFakeKnock(): FakeKnock {
             status: 503,
           })
       );
+    },
+
+    clearFailures() {
+      for (const queue of Object.values(failures)) queue.length = 0;
     },
 
     async trigger(request) {
@@ -152,6 +166,25 @@ export function createFakeKnock(): FakeKnock {
         });
       }
       return { workflowRunId };
+    },
+
+    async cancel(request) {
+      const failure = failures.cancel.shift();
+      if (failure) throw failure;
+
+      if (!isWorkflowKey(request.workflow)) {
+        throw new KnockApiError(
+          `Fake Knock rejected the cancel: no workflow "${request.workflow}"`,
+          { status: 404, code: "workflow_missing" }
+        );
+      }
+      if (request.cancellationKey === "") {
+        throw new KnockApiError(
+          "Fake Knock rejected the cancel: empty cancellation key",
+          { status: 422, code: "invalid_params" }
+        );
+      }
+      cancels.push(request);
     },
 
     async bulkArchive(request) {

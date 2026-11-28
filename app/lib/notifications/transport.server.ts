@@ -8,9 +8,9 @@ import type { KnockConfig } from "./config.server";
 // fake-knock.server.ts. The drainer is the only caller.
 //
 // Each Knock operation the spec needs becomes one method here, added by the
-// ticket that first needs it: trigger, bulk archive of Unread (now), then
-// cancel, list Unread messages, archive by message ids, bulk read (now), and
-// get/set preferences.
+// ticket that first needs it: trigger, cancel, bulk archive of Unread and bulk
+// read (now), then list Unread messages, archive by message ids, and get/set
+// preferences.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
 /** A recipient or actor, identified inline on the call. */
@@ -27,6 +27,13 @@ export type TriggerRequest = {
 };
 
 export type TriggerResult = { workflowRunId: string };
+
+export type CancelRequest = {
+  workflow: WorkflowKey;
+  cancellationKey: string;
+  /** Recipient ids to cancel for, or null to cancel for everyone on the key. */
+  recipients: string[] | null;
+};
 
 /**
  * Archives every recipient's **Unread** feed messages whose trigger data
@@ -56,7 +63,15 @@ export type BulkReadRequest = {
 
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
+  /**
+   * Cancels runs still paused on `cancellationKey`. Knock answers 204 once the
+   * cancel is enqueued. A 404 (the run is already gone) is thrown as usual,
+   * and the drainer counts it as success.
+   */
+  cancel(request: CancelRequest): Promise<void>;
+  /** Archives Unread messages by workflow and trigger data. */
   bulkArchive(request: BulkArchiveRequest): Promise<void>;
+  /** Mark all read: one recipient's Unread messages, up to a cutoff. */
   bulkRead(request: BulkReadRequest): Promise<void>;
 }
 
@@ -124,6 +139,17 @@ export function knockTransport(config: KnockConfig): KnockTransport {
           { idempotencyKey: request.idempotencyKey }
         );
         return { workflowRunId: response.workflow_run_id };
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async cancel(request) {
+      try {
+        await knock.workflows.cancel(request.workflow, {
+          cancellation_key: request.cancellationKey,
+          recipients: request.recipients,
+        });
       } catch (error) {
         throw toKnockApiError(error);
       }
