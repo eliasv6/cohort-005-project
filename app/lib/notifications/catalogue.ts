@@ -60,6 +60,11 @@ export type NotificationType = {
   tab: InboxTab;
   /** Whether the trigger must carry Knock's `actor` (the acting person). */
   actor: "required" | "none";
+  /**
+   * The Knock workflow has "Override recipient preferences" on (set in the
+   * dashboard), so a category Mute never hides it.
+   */
+  overridesPreferences?: true;
   data: z.ZodType<Record<string, unknown>>;
 };
 
@@ -146,9 +151,9 @@ export const notificationCatalogue = {
     recipientRole: "buyer",
     tab: "courses-and-refunds",
     // From Cadence, not a person: the buyer isn't told which Platform Admin
-    // decided. The Knock workflow overrides recipient preferences, so a
-    // category Mute never hides it.
+    // decided.
     actor: "none",
+    overridesPreferences: true,
     data: basePayload
       .extend({
         decision: z.enum(["approved", "declined"]),

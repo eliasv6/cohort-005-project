@@ -8,9 +8,9 @@ import type { KnockConfig } from "./config.server";
 // fake-knock.server.ts. The drainer is the only caller.
 //
 // Each Knock operation the spec needs becomes one method here, added by the
-// ticket that first needs it: trigger, bulk archive of Unread (now), then
-// cancel, list Unread messages, archive by message ids, bulk read, and get/set
-// preferences.
+// ticket that first needs it: trigger, bulk archive of Unread, category
+// preferences and identify (now), then cancel, list Unread messages, archive
+// by message ids and bulk read.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
 /** A recipient or actor, identified inline on the call. */
@@ -40,9 +40,38 @@ export type BulkArchiveRequest = {
   triggerData: Record<string, string>;
 };
 
+/** One category's setting: plain on/off, or per channel type (`in_app_feed`, later `email`). */
+export type KnockCategorySetting = NonNullable<
+  Knock.UserSetPreferencesParams["categories"]
+>[string];
+
+/** The `categories` of a user's `default` preference set, keyed by category. */
+export type KnockCategoryPreferences = Record<string, KnockCategorySetting>;
+
+/** The preference set Cadence reads and writes. Per-tenant sets are unused. */
+const PREFERENCE_SET = "default";
+
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
   bulkArchive(request: BulkArchiveRequest): Promise<void>;
+  /**
+   * The categories of the user's `default` preference set (`{}` when none are
+   * set), or null when Knock has never identified the user.
+   */
+  getCategoryPreferences(userId: string): Promise<KnockCategoryPreferences | null>;
+  /**
+   * Replaces the `categories` of the user's `default` set with `categories`,
+   * keeping the set's other keys, and returns the categories Knock stored.
+   * Send every category, not only the changed one: Knock doesn't document
+   * whether `merge` reaches inside `categories`, so a partial object could
+   * wipe the categories it leaves out.
+   */
+  setCategoryPreferences(
+    userId: string,
+    categories: KnockCategoryPreferences
+  ): Promise<KnockCategoryPreferences>;
+  /** Creates or updates the user in Knock, as an inline identify on a trigger does. */
+  identifyUser(user: KnockUser): Promise<void>;
 }
 
 /**
@@ -129,6 +158,40 @@ export function knockTransport(config: KnockConfig): KnockTransport {
             ...(request.workflow ? { workflows: [request.workflow] } : {}),
           }
         );
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async getCategoryPreferences(userId) {
+      try {
+        const set = await knock.users.getPreferences(userId, PREFERENCE_SET);
+        return set.categories ?? {};
+      } catch (error) {
+        if (error instanceof APIError && error.status === 404) return null;
+        throw toKnockApiError(error);
+      }
+    },
+
+    async setCategoryPreferences(userId, categories) {
+      try {
+        const set = await knock.users.setPreferences(userId, PREFERENCE_SET, {
+          // The default, "replace", would wipe the set's other keys.
+          __persistence_strategy__: "merge",
+          categories,
+        });
+        return set.categories ?? {};
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async identifyUser(user) {
+      try {
+        await knock.users.update(user.id, {
+          name: user.name,
+          ...(user.email ? { email: user.email } : {}),
+        });
       } catch (error) {
         throw toKnockApiError(error);
       }

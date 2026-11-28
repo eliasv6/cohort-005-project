@@ -56,4 +56,8 @@ export default [
   route("api/video-tracking", "routes/api.video-tracking.ts"),
   route("api/set-dev-country", "routes/api.set-dev-country.ts"),
   route("api/notifications/token", "routes/api.notifications.token.ts"),
+  route(
+    "api/notifications/preferences",
+    "routes/api.notifications.preferences.ts"
+  ),
 ] satisfies RouteConfig;

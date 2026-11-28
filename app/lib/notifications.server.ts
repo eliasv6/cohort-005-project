@@ -2,7 +2,10 @@ import { db } from "~/db";
 import { loadKnockConfig } from "./notifications/config.server";
 import { createFakeKnock } from "./notifications/fake-knock.server";
 import { startDrainer } from "./notifications/outbox.server";
-import { knockTransport } from "./notifications/transport.server";
+import {
+  knockTransport,
+  type KnockTransport,
+} from "./notifications/transport.server";
 
 // ─── Notifications ───
 // The only code that creates Notifications or talks to Knock (ADR 0013).
@@ -44,6 +47,10 @@ export {
   signFeedToken,
   type FeedToken,
 } from "./notifications/feed-token.server";
+export {
+  getNotificationPreferences,
+  updateNotificationPreferences,
+} from "./notifications/preferences.server";
 
 // Delivery, and the seams tests use.
 export { drainOutbox, type DrainResult } from "./notifications/outbox.server";
@@ -54,6 +61,7 @@ export {
 export {
   KnockApiError,
   type BulkArchiveRequest,
+  type KnockCategoryPreferences,
   type KnockTransport,
   type TriggerRequest,
 } from "./notifications/transport.server";
@@ -61,6 +69,16 @@ export {
   loadKnockConfig,
   type KnockConfig,
 } from "./notifications/config.server";
+
+/**
+ * The transport for the client-facing routes that call Knock directly
+ * (preferences): the real Knock client with keys, or null without, so the
+ * route returns 204.
+ */
+export function clientRouteTransport(): KnockTransport | null {
+  const config = loadKnockConfig();
+  return config ? knockTransport(config) : null;
+}
 
 /**
  * Starts the drainer on the app database: the real Knock client with keys,
