@@ -5,6 +5,7 @@ import { makeIndividualPurchase } from "./enrollments.server";
 import { completeLesson, recordWatchEvent } from "./lesson-progress.server";
 import { approveRefundRequest, raiseRefundRequest } from "./refunds.server";
 import {
+  backfillMotivation,
   createFakeKnock,
   drainOutbox,
   getNotificationPreferences,
@@ -462,6 +463,37 @@ describe("muting the Your progress category", () => {
     knock.endDelaysDueBy(after(ENROLLED, 22 * DAY + HOUR));
 
     expect(inbox()).toEqual(["inactive"]);
+  });
+});
+
+describe("the Motivation backfill and course mutes", () => {
+  it("arms nothing for a muted Enrollment, and unmuting arms what's still to come", async () => {
+    const enrolledAt = ENROLLED;
+    const launch = after(ENROLLED, DAY);
+    const enrollment = db
+      .insert(schema.enrollments)
+      .values({
+        userId: base.user.id,
+        courseId: base.course.id,
+        enrolledAt: iso(enrolledAt),
+        motivationMuted: true,
+      })
+      .returning()
+      .get();
+
+    backfillMotivation(db, launch);
+    await drain(after(launch, MINUTE));
+    expect(nudgeTriggers()).toEqual([]);
+
+    await unmute(after(launch, HOUR));
+    await drain(after(launch, HOUR + MINUTE));
+    expect(nudgeTriggers()).toEqual([
+      {
+        workflow: "not-started",
+        key: `not-started:${enrollment.id}`,
+        dueAt: iso(after(enrolledAt, 3 * DAY)),
+      },
+    ]);
   });
 });
 
