@@ -217,6 +217,22 @@ describe("question-answered (type 1)", () => {
     expect(sent()).toEqual([`question-answered → ${base.user.id}`]);
   });
 
+  it("is sent for an Answer on a deleted Question, whose Replies stay readable", async () => {
+    enroll(base.user.id);
+    const question = ask(base.user.id);
+    softDeleteComment(db, NOW, {
+      commentId: question.id,
+      actorId: base.user.id,
+      isStaff: false,
+    });
+    await settle();
+
+    reply(base.instructor.id, question.id);
+    await drainOutbox(db, LATER, knock);
+
+    expect(sent()).toEqual([`question-answered → ${base.user.id}`]);
+  });
+
   it("is not sent when the Question's author has no Enrollment on the course", async () => {
     const question = ask(base.user.id);
     await settle();
@@ -272,7 +288,7 @@ describe("new-reply (type 2)", () => {
     expect(sent()).toEqual([`new-reply → ${base.user.id}`]);
   });
 
-  it("skips a Student whose only Reply in the thread was deleted", async () => {
+  it("still goes to a Student whose only Reply in the thread was deleted, since they took part", async () => {
     const ben = addUser("Ben");
     const cara = addUser("Cara");
     for (const user of [base.user, ben, cara]) enroll(user.id);
@@ -286,6 +302,24 @@ describe("new-reply (type 2)", () => {
     await settle();
 
     reply(cara.id, question.id);
+    await drainOutbox(db, LATER, knock);
+
+    expect(sent()).toEqual([`new-reply → ${base.user.id},${ben.id}`]);
+  });
+
+  it("still goes to the author of a deleted Question", async () => {
+    const ben = addUser("Ben");
+    for (const user of [base.user, ben]) enroll(user.id);
+    const question = ask(base.user.id);
+    reply(ben.id, question.id);
+    softDeleteComment(db, NOW, {
+      commentId: question.id,
+      actorId: base.user.id,
+      isStaff: false,
+    });
+    await settle();
+
+    reply(ben.id, question.id);
     await drainOutbox(db, LATER, knock);
 
     expect(sent()).toEqual([`new-reply → ${base.user.id}`]);
@@ -359,6 +393,23 @@ describe("instructor-new-reply (type 11)", () => {
   it("goes to the Instructor who asked the Question", async () => {
     enroll(base.user.id);
     const question = ask(base.instructor.id);
+    await settle();
+
+    reply(base.user.id, question.id);
+    await drainOutbox(db, LATER, knock);
+
+    expect(sent()).toEqual([`instructor-new-reply → ${base.instructor.id}`]);
+  });
+
+  it("still goes to an Instructor whose only Reply in the thread was deleted", async () => {
+    enroll(base.user.id);
+    const question = ask(base.user.id);
+    const answer = reply(base.instructor.id, question.id);
+    softDeleteComment(db, NOW, {
+      commentId: answer.id,
+      actorId: base.instructor.id,
+      isStaff: true,
+    });
     await settle();
 
     reply(base.user.id, question.id);

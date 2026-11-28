@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import {
   comments,
   courses,
@@ -84,9 +84,9 @@ const MAX_RECIPIENTS = 1000;
 type ReplyWorkflow = "question-answered" | "new-reply" | "instructor-new-reply";
 
 /**
- * Reply posted. Everyone who took part in the thread (has a live Question or
- * Reply in it, posts from before launch included) hears about it, except the
- * Replier:
+ * Reply posted. Everyone who took part in the thread (asked the Question or
+ * replied in it, posts from before launch and deleted posts included) hears
+ * about it, except the Replier:
  *
  * - the Question's author gets Question answered (type 1) when this Reply is
  *   the Question's only live Answer, otherwise New reply (type 2);
@@ -113,42 +113,41 @@ export function replyPosted(
   const question = getQuestionContext(tx, posted.parentId);
   if (!question) throw new Error("Question not found");
 
-  const livePosts = tx
+  // Every post in the thread, deleted ones too: a deleted post still means
+  // its author took part, and a deleted Question keeps its readable Replies.
+  const posts = tx
     .select({
       id: comments.id,
       parentId: comments.parentId,
       authorId: comments.userId,
       authorRole: users.role,
+      deletedAt: comments.deletedAt,
     })
     .from(comments)
     .innerJoin(users, eq(comments.userId, users.id))
     .where(
-      and(
-        or(
-          eq(comments.id, question.questionId),
-          eq(comments.parentId, question.questionId)
-        ),
-        isNull(comments.deletedAt)
+      or(
+        eq(comments.id, question.questionId),
+        eq(comments.parentId, question.questionId)
       )
     )
     .all();
 
-  const reply = livePosts.find((post) => post.id === input.replyId);
+  const reply = posts.find(
+    (post) => post.id === input.replyId && post.deletedAt === null
+  );
   if (!reply) return;
 
-  // An Answer is a Reply by the course's Instructor or a Platform Admin.
-  const isStaff = (post: (typeof livePosts)[number]) =>
+  // An Answer is a live Reply by the course's Instructor or a Platform Admin.
+  const isStaff = (post: (typeof posts)[number]) =>
     post.authorId === question.instructorId ||
     post.authorRole === UserRole.Admin;
-  const answers = livePosts.filter(
-    (post) => post.parentId !== null && isStaff(post)
+  const answers = posts.filter(
+    (post) => post.parentId !== null && post.deletedAt === null && isStaff(post)
   );
-  const answersQuestion =
-    answers.length === 1 &&
-    answers[0].id === reply.id &&
-    livePosts.some((post) => post.id === question.questionId);
+  const answersQuestion = answers.length === 1 && answers[0].id === reply.id;
 
-  const others = livePosts.filter((post) => post.authorId !== reply.authorId);
+  const others = posts.filter((post) => post.authorId !== reply.authorId);
   const instructorTookPart = others.some(
     (post) => post.authorId === question.instructorId
   );
