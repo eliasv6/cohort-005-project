@@ -9,7 +9,7 @@ import {
 } from "~/db/schema";
 import type { Queryable } from "~/db/types";
 import { bumpCourseActivity } from "./course-activity.server";
-import { armNudges, planNudges } from "./nudges.server";
+import { armedNudges, armNudges } from "./nudges.server";
 import { enqueueTrigger } from "./outbox.server";
 
 // ─── Your progress events ───
@@ -88,7 +88,7 @@ function recheckEnrollment(
   if (enrollment.halfwayAt !== null && !reachedCompleted) return;
 
   const stampedAt = now.toISOString();
-  const armed = planNudges(enrollment, now);
+  const armed = armedNudges(tx, now, enrollment.id);
   tx.update(enrollments)
     .set({
       halfwayAt: enrollment.halfwayAt ?? stampedAt,

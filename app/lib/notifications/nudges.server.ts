@@ -1,11 +1,15 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne, notExists } from "drizzle-orm";
 import {
+  coupons,
   courses,
   enrollments,
   lessonProgress,
   LessonProgressStatus,
   lessons,
   modules,
+  purchases,
+  refunds,
+  RefundStatus,
 } from "~/db/schema";
 import type { Queryable } from "~/db/types";
 import { bumpCourseActivity } from "./course-activity.server";
@@ -39,6 +43,16 @@ import { enqueueCancel, enqueueTrigger, enrollmentLane } from "./outbox.server";
 // the steps the budget still covers are planned, in order. A re-arm
 // (`rearmInactive`) starts generation n+1 from `lastActiveAt`, so
 // `armNudges` cancels key `inactive:<id>:<n>` and triggers `…:<n+1>`.
+//
+// Refund hold: while the Student has an Open Refund Request on an Individual
+// Purchase of the course (`refundHeld`), nothing is planned, so raising one
+// cancels both nudges. Activity during the hold still stamps `lastActiveAt`
+// but arms nothing. A decision lifts the hold: Inactive re-arms as a new
+// generation from `lastActiveAt`, and Not started is triggered again if its
+// due time is still to come. That trigger reuses the key `not-started:<id>`
+// the raise cancelled, so the drainer holds it until 10 s after that cancel
+// was sent. An approval deletes the Enrollment first, so there is nothing
+// left to re-arm.
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -63,7 +77,10 @@ export type NudgeFacts = Pick<
   Enrollment,
   "enrolledAt" | "lastActiveAt" | "completedAt"
 > &
-  InactiveFacts;
+  InactiveFacts & {
+    /** An Open Refund Request on an Individual Purchase of the course. */
+    refundHeld: boolean;
+  };
 
 /** Inactive's live generation. A null step is used up or out of budget. */
 export type InactivePlan = {
@@ -88,6 +105,7 @@ function live(dueAt: Date, now: Date): string | null {
 
 /** What should be armed for an Enrollment with these facts, as of `now`. */
 export function planNudges(facts: NudgeFacts, now: Date): NudgePlan {
+  if (facts.refundHeld) return NOTHING_ARMED;
   const finished = facts.completedAt !== null;
   const started = facts.lastActiveAt !== null;
 
@@ -179,6 +197,43 @@ function activityRearmsInactive(facts: InactiveFacts, now: Date): boolean {
   );
 }
 
+/**
+ * Whether the Student has an Open Refund Request on an Individual Purchase of
+ * the course, leaving out `exceptRefundRequestId`. A Team Licence (the
+ * Purchase that granted Seats) holds nothing back.
+ */
+function refundHeld(
+  tx: Queryable,
+  userId: number,
+  courseId: number,
+  exceptRefundRequestId?: number
+): boolean {
+  const open = tx
+    .select({ id: refunds.id })
+    .from(refunds)
+    .innerJoin(purchases, eq(refunds.purchaseId, purchases.id))
+    .where(
+      and(
+        eq(refunds.status, RefundStatus.Open),
+        eq(purchases.userId, userId),
+        eq(purchases.courseId, courseId),
+        notExists(
+          tx
+            .select({ id: coupons.id })
+            .from(coupons)
+            .where(eq(coupons.purchaseId, purchases.id))
+        ),
+        exceptRefundRequestId === undefined
+          ? undefined
+          : ne(refunds.id, exceptRefundRequestId)
+      )
+    )
+    .limit(1)
+    .get();
+  return open !== undefined;
+}
+
+/** The Enrollment row, plus the facts that live elsewhere (the Refund hold). */
 function getEnrollment(tx: Queryable, enrollmentId: number) {
   const enrollment = tx
     .select()
@@ -186,7 +241,22 @@ function getEnrollment(tx: Queryable, enrollmentId: number) {
     .where(eq(enrollments.id, enrollmentId))
     .get();
   if (!enrollment) throw new Error("Enrollment not found");
-  return enrollment;
+  return {
+    ...enrollment,
+    refundHeld: refundHeld(tx, enrollment.userId, enrollment.courseId),
+  };
+}
+
+/** The Student's Enrollments on the course. */
+function enrollmentIdsOn(tx: Queryable, userId: number, courseId: number) {
+  return tx
+    .select({ id: enrollments.id })
+    .from(enrollments)
+    .where(
+      and(eq(enrollments.userId, userId), eq(enrollments.courseId, courseId))
+    )
+    .all()
+    .map((row) => row.id);
 }
 
 /** What Knock has armed for the Enrollment now. Read it before a write. */
@@ -409,18 +479,7 @@ export function activityRecorded(
     .get();
   if (!lesson) throw new Error("Lesson not found");
 
-  const enrollmentIds = tx
-    .select({ id: enrollments.id })
-    .from(enrollments)
-    .where(
-      and(
-        eq(enrollments.userId, input.userId),
-        eq(enrollments.courseId, lesson.courseId)
-      )
-    )
-    .all();
-
-  for (const { id } of enrollmentIds) {
+  for (const id of enrollmentIdsOn(tx, input.userId, lesson.courseId)) {
     const enrollment = getEnrollment(tx, id);
     const armed = planNudges(enrollment, now);
     const lastActiveAt = now.toISOString();
@@ -431,6 +490,58 @@ export function activityRecorded(
       .set({ lastActiveAt, ...rearm })
       .where(eq(enrollments.id, id))
       .run();
+    armNudges(tx, now, id, armed);
+  }
+}
+
+/**
+ * A Refund Request was raised on an Individual Purchase: holds back the
+ * Student's nudges on the course, cancelling what is armed on each of their
+ * Enrollments' lanes. Call it after the request is written.
+ */
+export function refundHoldStarted(
+  tx: Queryable,
+  now: Date,
+  input: { refundRequestId: number; userId: number; courseId: number }
+) {
+  for (const id of enrollmentIdsOn(tx, input.userId, input.courseId)) {
+    // Before this request, the hold was on only if another one held it.
+    const armed = planNudges(
+      {
+        ...getEnrollment(tx, id),
+        refundHeld: refundHeld(
+          tx,
+          input.userId,
+          input.courseId,
+          input.refundRequestId
+        ),
+      },
+      now
+    );
+    armNudges(tx, now, id, armed);
+  }
+}
+
+/**
+ * A Refund Request on an Individual Purchase was decided: lifts its hold on
+ * the Student's Enrollments still on the course (each one on a decline; on an
+ * approval, only one kept through a Claimed Seat). Inactive re-arms as a new
+ * generation from `lastActiveAt`, and the due times that passed while the
+ * request was Open are used up. Call it after the decision is written.
+ */
+export function refundHoldLifted(
+  tx: Queryable,
+  now: Date,
+  input: { userId: number; courseId: number }
+) {
+  for (const id of enrollmentIdsOn(tx, input.userId, input.courseId)) {
+    const enrollment = getEnrollment(tx, id);
+    // While the request was Open, nothing was armed.
+    const armed = planNudges({ ...enrollment, refundHeld: true }, now);
+    const rearm = rearmInactive(enrollment);
+    if (rearm) {
+      tx.update(enrollments).set(rearm).where(eq(enrollments.id, id)).run();
+    }
     armNudges(tx, now, id, armed);
   }
 }

@@ -36,6 +36,10 @@ import {
 //   go. Rows with no lane are independent. A failed row is no longer unsent,
 //   so it never blocks its lane.
 // - A cancel waits until at least 10 s after its key's trigger was sent.
+//   The other way round too: a trigger that reuses a cancelled key (Not
+//   started re-armed after a declined Refund Request) waits until 10 s after
+//   that cancel was sent, since Knock may let a cancel overtake a later
+//   trigger with its key.
 // - A Course Activity send waits 10 s after the previous one on its lane, and
 //   one with a later bump waiting behind it is skipped (merged).
 // - Retryable errors (network, timeout, 5xx, 429) back off 30 s, 1 m, 2 m …
@@ -51,7 +55,7 @@ const HOUR_MS = 60 * 60 * SECOND_MS;
 const BACKOFF_START_MS = 30 * SECOND_MS;
 const BACKOFF_CAP_MS = HOUR_MS;
 const RETRY_BUDGET_MS = 7 * 24 * HOUR_MS;
-const CANCEL_HOLD_MS = 10 * SECOND_MS;
+const KEY_HOLD_MS = 10 * SECOND_MS;
 /** How long a 429 without a Retry-After pauses the drainer. */
 const RATE_LIMIT_PAUSE_MS = SECOND_MS;
 /** The server drainer's gap between Knock calls: about 10 a second. */
@@ -85,7 +89,11 @@ export type EnqueueTrigger<K extends WorkflowKey> = {
   lane?: OutboxLane;
 };
 
-/** Writes a trigger row in the caller's transaction and nudges the drainer. */
+/**
+ * Writes a trigger row in the caller's transaction and nudges the drainer.
+ * A trigger whose cancellation key was cancelled earlier is sent no sooner
+ * than 10 s after that cancel, so the cancel can't overtake it.
+ */
 export function enqueueTrigger<K extends WorkflowKey>(
   tx: Queryable,
   now: Date,
@@ -300,14 +308,21 @@ async function send(
 }
 
 /**
- * When a cancel may go, if not yet: 10 s after the latest earlier trigger
- * with its workflow and key was sent. While that trigger is still waiting,
- * look again in 10 s.
+ * When a cancel or a keyed trigger may go, if not yet: 10 s after the latest
+ * earlier row of the other kind (trigger for a cancel, cancel for a trigger)
+ * with its workflow and key was sent. While that row is still waiting, look
+ * again in 10 s.
  */
-function cancelHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
-  if (row.operation !== OutboxOperation.Cancel) return null;
+function keyHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
+  const waitsFor =
+    row.operation === OutboxOperation.Cancel
+      ? OutboxOperation.Trigger
+      : row.operation === OutboxOperation.Trigger
+        ? OutboxOperation.Cancel
+        : null;
+  if (waitsFor === null) return null;
   if (row.workflow === null || row.cancellationKey === null) return null;
-  const trigger = db
+  const earlier = db
     .select({
       sentAt: notificationOutbox.sentAt,
       failedAt: notificationOutbox.failedAt,
@@ -315,7 +330,7 @@ function cancelHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
     .from(notificationOutbox)
     .where(
       and(
-        eq(notificationOutbox.operation, OutboxOperation.Trigger),
+        eq(notificationOutbox.operation, waitsFor),
         eq(notificationOutbox.workflow, row.workflow),
         eq(notificationOutbox.cancellationKey, row.cancellationKey),
         lt(notificationOutbox.id, row.id)
@@ -324,10 +339,10 @@ function cancelHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
     .orderBy(desc(notificationOutbox.id))
     .limit(1)
     .get();
-  // No trigger, or one that never started a run: nothing to wait for.
-  if (!trigger || trigger.failedAt !== null) return null;
-  if (trigger.sentAt === null) return new Date(now.getTime() + CANCEL_HOLD_MS);
-  const until = new Date(Date.parse(trigger.sentAt) + CANCEL_HOLD_MS);
+  // None, or one that never reached Knock: nothing to wait for.
+  if (!earlier || earlier.failedAt !== null) return null;
+  if (earlier.sentAt === null) return new Date(now.getTime() + KEY_HOLD_MS);
+  const until = new Date(Date.parse(earlier.sentAt) + KEY_HOLD_MS);
   return until > now ? until : null;
 }
 
@@ -512,7 +527,7 @@ export async function drainOutbox(
     }
 
     const heldUntil =
-      cancelHeldUntil(db, row, now) ?? courseActivityHeldUntil(db, row, now);
+      keyHeldUntil(db, row, now) ?? courseActivityHeldUntil(db, row, now);
     if (heldUntil) {
       db.update(notificationOutbox)
         .set({ nextAttemptAt: heldUntil.toISOString() })

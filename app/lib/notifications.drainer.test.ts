@@ -186,6 +186,53 @@ describe("cancels", () => {
   });
 });
 
+describe("a trigger that reuses a cancelled key", () => {
+  it("is held until 10 s after the cancel was sent, so the cancel can't overtake it", async () => {
+    trigger(1, { lane: "enrollment:1", cancellationKey: "nudge:1" });
+    await drainOutbox(db, NOW, knock);
+    cancel("nudge:1", { lane: "enrollment:1" });
+    trigger(2, { lane: "enrollment:1", cancellationKey: "nudge:1" });
+
+    await drainOutbox(db, at(20 * SECOND), knock);
+    expect(knock.cancels).toHaveLength(1);
+    await drainOutbox(db, at(29 * SECOND), knock);
+    expect(sentQuestionIds()).toEqual(["1"]);
+
+    await drainOutbox(db, at(30 * SECOND), knock);
+    expect(sentQuestionIds()).toEqual(["1", "2"]);
+  });
+
+  it("is held while that cancel is still waiting in another lane", async () => {
+    knock.failNext("cancel");
+    cancel("nudge:1", { lane: "enrollment:2" });
+    trigger(1, { lane: "enrollment:1", cancellationKey: "nudge:1" });
+
+    await drainOutbox(db, NOW, knock);
+    expect(sentQuestionIds()).toEqual([]);
+
+    await drainOutbox(db, at(30 * SECOND), knock);
+    expect(knock.cancels).toHaveLength(1);
+    expect(sentQuestionIds()).toEqual([]);
+
+    await drainOutbox(db, at(40 * SECOND), knock);
+    expect(sentQuestionIds()).toEqual(["1"]);
+  });
+
+  it("goes at once when the cancel failed for good, or when no cancel came before it", async () => {
+    knock.failNext(
+      "cancel",
+      new KnockApiError("Bad request", { status: 400, code: "invalid" })
+    );
+    cancel("nudge:1");
+    trigger(1, { cancellationKey: "nudge:1" });
+    trigger(2, { cancellationKey: "nudge:2" });
+
+    await drainOutbox(db, NOW, knock);
+
+    expect(sentQuestionIds()).toEqual(["1", "2"]);
+  });
+});
+
 /** Drains at each `nextAttemptAt` the drainer asks for, up to `times` times. */
 async function drainAtEachAttempt(times: number, from = NOW) {
   const attemptsAt: Date[] = [];
