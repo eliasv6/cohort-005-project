@@ -229,7 +229,7 @@ describe("the first activity cancels Not started", () => {
     expect(knock.cancels).toEqual([]);
   });
 
-  it("only the first activity cancels it, and later activity sends nothing more", async () => {
+  it("only the first activity cancels it, and later activity sends no more not-started", async () => {
     const [intro, select] = addModule("Basics", ["Intro", "Select", "Joins"]);
     const enrollment = buy();
     await drain();
@@ -241,7 +241,11 @@ describe("the first activity cancels Not started", () => {
     await drain(DAY_LATER);
 
     expect(knock.cancels).toEqual([notStartedCancel(enrollment.id)]);
-    expect(knock.triggers.map((t) => t.workflow)).toEqual(["not-started"]);
+    // The first activity also arms Inactive (its own tests cover that).
+    expect(knock.triggers.map((t) => t.workflow)).toEqual([
+      "not-started",
+      "inactive",
+    ]);
   });
 
   it("activity after the nudge fell due cancels nothing: it was already delivered", async () => {

@@ -141,6 +141,15 @@ export const enrollments = sqliteTable(
     // lesson completion. Opening a lesson page doesn't count. Null until the
     // first activity, which cancels Not started.
     lastActiveAt: text("last_active_at"),
+    // Inactive nudges (type 6). Cadence holds the "at most twice" budget.
+    // `inactiveArmedAt` is the `lastActiveAt` the live generation was armed
+    // from (re-arming is debounced to once an hour, so it can trail
+    // `lastActiveAt`). `inactiveNudgesUsed` (0–2) counts the nudges used up
+    // before that activity. `inactiveGeneration` is in the cancellation key
+    // `inactive:<id>:<generation>`, and goes up by one on every re-arm.
+    inactiveNudgesUsed: integer("inactive_nudges_used").notNull().default(0),
+    inactiveGeneration: integer("inactive_generation").notNull().default(0),
+    inactiveArmedAt: text("inactive_armed_at"),
   },
   (table) => [index("enrollments_course_idx").on(table.courseId)]
 );

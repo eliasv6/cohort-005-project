@@ -98,8 +98,11 @@ export function completeLesson(
           .returning()
           .get();
 
-    notifications.activityRecorded(tx, now, input);
+    // The Progress re-check goes first: a completion that makes the
+    // Enrollment Completed then re-arms nothing, rather than arming an
+    // Inactive generation only to cancel it.
     notifications.lessonCompleted(tx, now, input);
+    notifications.activityRecorded(tx, now, input);
     return progress;
   });
 }

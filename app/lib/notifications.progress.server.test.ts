@@ -88,7 +88,8 @@ function getEnrollment(id: number) {
 async function sent() {
   await drainOutbox(db, DRAIN, knock);
   expect(knock.rejected).toEqual([]);
-  return knock.triggers;
+  // A completion is activity, so it also arms Inactive: that has its own tests.
+  return knock.triggers.filter((t) => t.workflow !== "inactive");
 }
 
 const student = () => ({

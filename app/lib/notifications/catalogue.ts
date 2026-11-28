@@ -139,6 +139,42 @@ export const notificationCatalogue = {
         }
       ),
   },
+  // A delay until `first_due_at` → feed, then a delay until `second_due_at` →
+  // feed; each feed step is skipped when its due time is null. Cadence sends
+  // null for a step that is used up or out of budget, never a passed time.
+  // `url` is the next incomplete lesson, and `lesson_title` is its title.
+  inactive: {
+    number: 6,
+    category: "motivation",
+    recipientRole: "student",
+    tab: "your-progress",
+    actor: "none",
+    data: progressPayload
+      .extend({
+        first_due_at: z.string().datetime().nullable(),
+        second_due_at: z.string().datetime().nullable(),
+      })
+      .strict()
+      .refine(
+        (data) => data.first_due_at !== null || data.second_due_at !== null,
+        {
+          message: "an inactive trigger needs at least one live due time",
+          path: ["first_due_at"],
+        }
+      )
+      .refine(
+        (data) =>
+          [data.first_due_at, data.second_due_at].every(
+            (dueAt) =>
+              dueAt === null || Date.parse(dueAt) > Date.parse(data.occurred_at)
+          ),
+        {
+          message:
+            "a due time must be after occurred_at: a passed due time goes as null",
+          path: ["second_due_at"],
+        }
+      ),
+  },
   // `url` is the next incomplete lesson, and `lesson_title` is its title.
   halfway: {
     number: 7,
