@@ -48,6 +48,48 @@ export function enqueueTrigger<K extends WorkflowKey>(
   nudgeDrainer();
 }
 
+export type EnqueueBulkArchive = {
+  workflow: WorkflowKey;
+  /** Flat trigger-data filter, ids as strings, e.g. `{ reply_id: "22" }`. */
+  triggerData: Record<string, string>;
+  lane?: string;
+};
+
+/**
+ * Writes a bulk-archive row (every recipient's Unread messages of one
+ * workflow matching the trigger data) in the caller's transaction and nudges
+ * the drainer.
+ */
+export function enqueueBulkArchive(
+  tx: Queryable,
+  now: Date,
+  archive: EnqueueBulkArchive
+) {
+  tx.insert(notificationOutbox)
+    .values({
+      operation: OutboxOperation.Archive,
+      workflow: archive.workflow,
+      recipients: [],
+      actorId: null,
+      data: archive.triggerData,
+      lane: archive.lane ?? null,
+      createdAt: now.toISOString(),
+    })
+    .run();
+  nudgeDrainer();
+}
+
+function stringRecord(data: Record<string, unknown>): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value !== "string") {
+      throw new Error(`Archive filter "${key}" is not a string`);
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
 function identify(db: Queryable, userIds: number[]): Map<number, KnockUser> {
   if (userIds.length === 0) return new Map();
   const rows = db
@@ -91,8 +133,18 @@ async function send(db: Db, row: OutboxRow, transport: KnockTransport) {
       });
       return;
     }
+    case OutboxOperation.Archive: {
+      const workflow = row.workflow;
+      if (workflow === null || !isWorkflowKey(workflow)) {
+        throw new Error(`Unknown workflow "${workflow}" on an archive row`);
+      }
+      await transport.bulkArchive({
+        workflow,
+        triggerData: stringRecord(row.data),
+      });
+      return;
+    }
     case OutboxOperation.Cancel:
-    case OutboxOperation.Archive:
     case OutboxOperation.CourseActivity:
       throw new Error(`Outbox operation "${row.operation}" is not built yet`);
   }
