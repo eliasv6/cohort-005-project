@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { comments, courses, lessons, modules } from "~/db/schema";
 import type { Queryable } from "~/db/types";
 import { MAX_COMMENT_LENGTH, MIN_COMMENT_LENGTH } from "~/lib/comments";
+import * as notifications from "~/lib/notifications.server";
 
 // ─── Discussion ───
 // Posting, editing and soft-deleting Questions and Replies. Each function
@@ -73,7 +74,7 @@ export function postComment(
       }
     }
 
-    return tx
+    const comment = tx
       .insert(comments)
       .values({
         userId: authorId,
@@ -84,6 +85,12 @@ export function postComment(
       })
       .returning()
       .get();
+
+    if (parentId === null) {
+      notifications.questionPosted(tx, now, { questionId: comment.id });
+    }
+
+    return comment;
   });
 }
 
