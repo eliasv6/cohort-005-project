@@ -17,7 +17,9 @@ import {
   teamMembers,
   TeamMemberRole,
   LessonProgressStatus,
+  UserRole,
 } from "~/db/schema";
+import * as notifications from "~/lib/notifications.server";
 
 function getAllUsers() {
   return db.select().from(users).all();
@@ -213,6 +215,10 @@ export async function loader({ request }: Route.LoaderArgs) {
     countryTierInfo,
     countries: COUNTRIES,
     isTeamAdmin: currentUserId ? isTeamAdmin(currentUserId) : false,
+    outboxProblemCount:
+      currentUser?.role === UserRole.Admin
+        ? notifications.countOutboxProblems(db, new Date())
+        : 0,
   };
 }
 
@@ -225,6 +231,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countryTierInfo,
     countries,
     isTeamAdmin: userIsTeamAdmin,
+    outboxProblemCount,
   } = loaderData;
 
   return (
@@ -233,6 +240,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         currentUser={currentUser}
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
+        outboxProblemCount={outboxProblemCount}
       />
       <main className="flex-1 overflow-y-auto">
         <Outlet />

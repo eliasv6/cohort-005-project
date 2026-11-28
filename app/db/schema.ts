@@ -415,6 +415,12 @@ export const notificationOutbox = sqliteTable(
     lastError: text("last_error"),
     failedAt: text("failed_at"),
     archivedMessageId: text("archived_message_id"),
+    // When a Platform Admin last pressed Retry. The row's 7-day retry budget
+    // and its 15-minute "stuck" clock run from here, else from `createdAt`.
+    retriedAt: text("retried_at"),
+    // When a Platform Admin discarded the row. A discarded row is also failed
+    // (`failedAt`), so its lane carries on, and it leaves the admin page.
+    discardedAt: text("discarded_at"),
   },
   (table) => [
     index("notification_outbox_unsent_idx").on(table.sentAt, table.failedAt),

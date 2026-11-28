@@ -8,7 +8,7 @@ import type { KnockConfig } from "./config.server";
 // fake-knock.server.ts. The drainer is the only caller.
 //
 // Each Knock operation the spec needs becomes one method here, added by the
-// ticket that first needs it: trigger (now), then cancel, bulk archive, list
+// ticket that first needs it: trigger and cancel (now), then bulk archive, list
 // Unread messages, archive by message ids, bulk read, and get/set preferences.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
@@ -27,8 +27,21 @@ export type TriggerRequest = {
 
 export type TriggerResult = { workflowRunId: string };
 
+export type CancelRequest = {
+  workflow: WorkflowKey;
+  cancellationKey: string;
+  /** Recipient ids to cancel for, or null to cancel for everyone on the key. */
+  recipients: string[] | null;
+};
+
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
+  /**
+   * Cancels runs still paused on `cancellationKey`. Knock answers 204 once the
+   * cancel is enqueued. A 404 (the run is already gone) is thrown as usual,
+   * and the drainer counts it as success.
+   */
+  cancel(request: CancelRequest): Promise<void>;
 }
 
 /**
@@ -95,6 +108,17 @@ export function knockTransport(config: KnockConfig): KnockTransport {
           { idempotencyKey: request.idempotencyKey }
         );
         return { workflowRunId: response.workflow_run_id };
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async cancel(request) {
+      try {
+        await knock.workflows.cancel(request.workflow, {
+          cancellation_key: request.cancellationKey,
+          recipients: request.recipients,
+        });
       } catch (error) {
         throw toKnockApiError(error);
       }

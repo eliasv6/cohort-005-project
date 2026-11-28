@@ -5,6 +5,7 @@ import {
 } from "./catalogue";
 import {
   KnockApiError,
+  type CancelRequest,
   type KnockTransport,
   type TriggerRequest,
 } from "./transport.server";
@@ -16,18 +17,24 @@ import {
 // and recorded in `rejected`, never in `triggers`. So a test that asserts on
 // `triggers` also checks every payload. It can be scripted to fail.
 
-export type FakeOperation = "trigger";
+export type FakeOperation = "trigger" | "cancel";
 
 export type FakeKnock = KnockTransport & {
   /** Accepted triggers, in the order Knock received them. Replays are not repeated. */
   readonly triggers: TriggerRequest[];
   /** Triggers the fake refused, with the reason. */
   readonly rejected: { request: TriggerRequest; reason: string }[];
+  /** Accepted cancels, in the order Knock received them. */
+  readonly cancels: CancelRequest[];
   /**
    * Makes the next call to `operation` throw `error` instead (default: a 503).
-   * Calls queue up: script several to fail several attempts in a row.
+   * Calls queue up: script several to fail several attempts in a row. Script
+   * a 429 with `retryAfterMs`, a 4xx with Knock's `code` (for example 404
+   * `workflow_missing`), or no `status` for a network failure.
    */
   failNext(operation: FakeOperation, error?: KnockApiError): void;
+  /** Drops every scripted failure still queued: Knock has recovered. */
+  clearFailures(): void;
 };
 
 function validate(request: TriggerRequest): string | null {
@@ -58,13 +65,18 @@ function validate(request: TriggerRequest): string | null {
 export function createFakeKnock(): FakeKnock {
   const triggers: TriggerRequest[] = [];
   const rejected: FakeKnock["rejected"] = [];
-  const failures: Record<FakeOperation, KnockApiError[]> = { trigger: [] };
+  const cancels: CancelRequest[] = [];
+  const failures: Record<FakeOperation, KnockApiError[]> = {
+    trigger: [],
+    cancel: [],
+  };
   const runsByIdempotencyKey = new Map<string, string>();
   let nextRunId = 1;
 
   return {
     triggers,
     rejected,
+    cancels,
 
     failNext(operation, error) {
       failures[operation].push(
@@ -73,6 +85,10 @@ export function createFakeKnock(): FakeKnock {
             status: 503,
           })
       );
+    },
+
+    clearFailures() {
+      for (const queue of Object.values(failures)) queue.length = 0;
     },
 
     async trigger(request) {
@@ -96,6 +112,25 @@ export function createFakeKnock(): FakeKnock {
       runsByIdempotencyKey.set(request.idempotencyKey, workflowRunId);
       triggers.push(request);
       return { workflowRunId };
+    },
+
+    async cancel(request) {
+      const failure = failures.cancel.shift();
+      if (failure) throw failure;
+
+      if (!isWorkflowKey(request.workflow)) {
+        throw new KnockApiError(
+          `Fake Knock rejected the cancel: no workflow "${request.workflow}"`,
+          { status: 404, code: "workflow_missing" }
+        );
+      }
+      if (request.cancellationKey === "") {
+        throw new KnockApiError(
+          "Fake Knock rejected the cancel: empty cancellation key",
+          { status: 422, code: "invalid_params" }
+        );
+      }
+      cancels.push(request);
     },
   };
 }
