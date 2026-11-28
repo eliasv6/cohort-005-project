@@ -33,7 +33,7 @@ describe("markTabRead: which Notifications a tab covers", () => {
 
   it.each([
     ["discussion", ["new-reply", "question-answered"]],
-    ["your-progress", ["course-completed", "halfway"]],
+    ["your-progress", ["course-completed", "halfway", "not-started"]],
     ["courses-and-refunds", ["new-material", "refund-request-decided"]],
     ["questions-and-replies", ["instructor-new-reply", "new-question"]],
   ])("the %s tab sends its own workflows", async (tab, workflows) => {
