@@ -137,6 +137,10 @@ export const enrollments = sqliteTable(
     // Stamped the first time Progress reaches 50%, so halfway is sent at most
     // once per Enrollment.
     halfwayAt: text("halfway_at"),
+    // The Student's latest activity on the course: a Watched second or a
+    // lesson completion. Opening a lesson page doesn't count. Null until the
+    // first activity, which cancels Not started.
+    lastActiveAt: text("last_active_at"),
   },
   (table) => [index("enrollments_course_idx").on(table.courseId)]
 );

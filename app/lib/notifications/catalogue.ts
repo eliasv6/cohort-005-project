@@ -113,6 +113,27 @@ export const notificationCatalogue = {
     actor: "required",
     data: discussionPayload.strict(),
   },
+  // A delay until `due_at`, then the feed. `url` is the course's first lesson,
+  // and `lesson_title` is its title. Cadence never sends a due time that is
+  // used up: a nudge whose due time has passed is not triggered at all.
+  "not-started": {
+    number: 5,
+    category: "motivation",
+    recipientRole: "student",
+    tab: "your-progress",
+    actor: "none",
+    data: progressPayload
+      .extend({ due_at: z.string().datetime() })
+      .strict()
+      .refine(
+        (data) => Date.parse(data.due_at) > Date.parse(data.occurred_at),
+        {
+          message:
+            "due_at must be after occurred_at: a passed due time is used up",
+          path: ["due_at"],
+        }
+      ),
+  },
   // `url` is the next incomplete lesson, and `lesson_title` is its title.
   halfway: {
     number: 7,

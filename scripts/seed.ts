@@ -2902,6 +2902,33 @@ This course is still in draft while the cluster examples are rewritten against t
     `Stamped ${countRows(schema.enrollments, isNotNull(schema.enrollments.halfwayAt))} halfway and ${countRows(schema.enrollments, isNotNull(schema.enrollments.completedAt))} Completed Enrollments.`
   );
 
+  // ─── Last active ───
+  // The latest seeded activity on the course: a Watched second or a lesson
+  // completion. Seeded Enrollments arm no nudges (the Motivation backfill
+  // does that), so this only records who has started.
+
+  sqlite.exec(`
+    UPDATE enrollments SET last_active_at = (
+      SELECT max(at) FROM (
+        SELECT w.created_at AS at FROM video_watch_events w
+          JOIN lessons l ON l.id = w.lesson_id
+          JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = enrollments.course_id
+            AND w.user_id = enrollments.user_id AND w.position_seconds > 0
+        UNION ALL
+        SELECT lp.completed_at FROM lesson_progress lp
+          JOIN lessons l ON l.id = lp.lesson_id
+          JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = enrollments.course_id
+            AND lp.user_id = enrollments.user_id AND lp.status = 'completed'
+      )
+    );
+  `);
+
+  console.log(
+    `Stamped lastActiveAt on ${countRows(schema.enrollments, isNotNull(schema.enrollments.lastActiveAt))} Enrollments.`
+  );
+
   // ─── Summary ───
 
   const sevenDaysAgo = daysAgo(7);

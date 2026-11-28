@@ -1,0 +1,1 @@
+ALTER TABLE `enrollments` ADD `last_active_at` text;
