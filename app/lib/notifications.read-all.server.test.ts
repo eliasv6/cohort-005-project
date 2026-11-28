@@ -33,7 +33,10 @@ describe("markTabRead: which Notifications a tab covers", () => {
 
   it.each([
     ["discussion", ["new-reply", "question-answered"]],
-    ["your-progress", ["course-completed", "halfway", "not-started"]],
+    [
+      "your-progress",
+      ["course-completed", "halfway", "inactive", "not-started"],
+    ],
     ["courses-and-refunds", ["new-material", "refund-request-decided"]],
     ["questions-and-replies", ["instructor-new-reply", "new-question"]],
     ["course-activity", ["course-activity"]],

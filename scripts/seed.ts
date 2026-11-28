@@ -2908,7 +2908,8 @@ This course is still in draft while the cluster examples are rewritten against t
   // ─── Last active ───
   // The latest seeded activity on the course: a Watched second or a lesson
   // completion. Seeded Enrollments arm no nudges (the Motivation backfill
-  // does that), so this only records who has started.
+  // does that), so this only records who has started. The Inactive columns
+  // keep their defaults (nothing armed, no nudges used).
 
   sqlite.exec(`
     UPDATE enrollments SET last_active_at = (
