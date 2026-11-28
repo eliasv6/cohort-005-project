@@ -377,21 +377,29 @@ export function raiseRefundRequest(
     return { ok: false, status: 404, error: "Purchase not found." };
   }
 
-  const refundRequest = db
-    .insert(refunds)
-    .values({
-      purchaseId: purchase.id,
-      status: RefundStatus.Open,
-      reason,
-      requestedAt: now.toISOString(),
-    })
-    .returning()
-    .get();
+  const kind = kindOf(getSeats(db, purchase.id));
+  const refundRequest = db.transaction((tx) => {
+    const raised = tx
+      .insert(refunds)
+      .values({
+        purchaseId: purchase.id,
+        status: RefundStatus.Open,
+        reason,
+        requestedAt: now.toISOString(),
+      })
+      .returning()
+      .get();
+    notifications.refundRequestRaised(tx, now, {
+      refundRequestId: raised.id,
+      purchaseKind: kind,
+    });
+    return raised;
+  });
 
   return {
     ok: true,
     refundRequestId: refundRequest.id,
-    kind: kindOf(getSeats(db, purchase.id)),
+    kind,
     email: {
       to: buyer.email,
       subject: `Refund requested — ${course.title}`,
