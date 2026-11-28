@@ -16,6 +16,10 @@ export {
   lessonCompleted,
   lessonsDeleted,
 } from "./notifications/progress.server";
+export {
+  refundRequestApproved,
+  refundRequestDeclined,
+} from "./notifications/refunds.server";
 
 // The catalogue: Cadence's contract with Knock.
 export {
