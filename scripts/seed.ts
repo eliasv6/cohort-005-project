@@ -2814,6 +2814,39 @@ This course is still in draft while the cluster examples are rewritten against t
 
   console.log(`Created ${watchEventRows.length} video watch events.`);
 
+  // ─── Halfway and Completed ───
+  // Stamped silently from the seeded Progress (completions ÷ the course's
+  // lessons), so seeded Students don't get halfway or course-completed for a
+  // mark they passed before. Both use the latest completion's time.
+
+  sqlite.exec(`
+    WITH progress AS (
+      SELECT e.id AS enrollment_id,
+        (SELECT count(*) FROM lessons l JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = e.course_id) AS total,
+        (SELECT count(DISTINCT lp.lesson_id) FROM lesson_progress lp
+          JOIN lessons l ON l.id = lp.lesson_id
+          JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = e.course_id AND lp.user_id = e.user_id
+            AND lp.status = 'completed') AS done,
+        (SELECT max(lp.completed_at) FROM lesson_progress lp
+          JOIN lessons l ON l.id = lp.lesson_id
+          JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = e.course_id AND lp.user_id = e.user_id
+            AND lp.status = 'completed') AS latest
+      FROM enrollments e
+    )
+    UPDATE enrollments SET
+      halfway_at = coalesce(halfway_at, completed_at, (SELECT latest FROM progress
+        WHERE enrollment_id = enrollments.id AND total > 0 AND done * 2 >= total)),
+      completed_at = coalesce(completed_at, (SELECT latest FROM progress
+        WHERE enrollment_id = enrollments.id AND total > 0 AND done = total));
+  `);
+
+  console.log(
+    `Stamped ${countRows(schema.enrollments, isNotNull(schema.enrollments.halfwayAt))} halfway and ${countRows(schema.enrollments, isNotNull(schema.enrollments.completedAt))} Completed Enrollments.`
+  );
+
   // ─── Summary ───
 
   const sevenDaysAgo = daysAgo(7);
