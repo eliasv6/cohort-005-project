@@ -16,6 +16,10 @@ function getComment(db: Queryable, commentId: number) {
   return db.select().from(comments).where(eq(comments.id, commentId)).get();
 }
 
+function kindOf(comment: Comment) {
+  return comment.parentId === null ? "Question" : "Reply";
+}
+
 function getCourseForLesson(db: Queryable, lessonId: number) {
   return db
     .select({ courseId: courses.id })
@@ -29,11 +33,11 @@ function getCourseForLesson(db: Queryable, lessonId: number) {
 function assertValidBody(body: string) {
   const trimmed = body.trim();
   if (trimmed.length < MIN_COMMENT_LENGTH) {
-    throw new Error("Comment cannot be empty");
+    throw new Error("A Question or Reply cannot be empty");
   }
   if (trimmed.length > MAX_COMMENT_LENGTH) {
     throw new Error(
-      `Comment must be ${MAX_COMMENT_LENGTH} characters or fewer`
+      `A Question or Reply must be ${MAX_COMMENT_LENGTH} characters or fewer`
     );
   }
   return trimmed;
@@ -64,10 +68,10 @@ export function postComment(
     if (parentId !== null) {
       const parent = getComment(tx, parentId);
       if (!parent) {
-        throw new Error("Parent comment not found");
+        throw new Error("Question not found");
       }
       if (parent.lessonId !== lessonId) {
-        throw new Error("Parent comment belongs to a different lesson");
+        throw new Error("That Question is on a different lesson");
       }
       if (parent.parentId !== null) {
         throw new Error("Replies can only be one level deep");
@@ -113,13 +117,13 @@ export function editComment(
   return db.transaction((tx) => {
     const existing = getComment(tx, input.commentId);
     if (!existing) {
-      throw new Error("Comment not found");
+      throw new Error("Question or Reply not found");
     }
     if (existing.deletedAt !== null) {
-      throw new Error("Comment has been deleted");
+      throw new Error(`This ${kindOf(existing)} has been deleted`);
     }
     if (existing.userId !== input.authorId) {
-      throw new Error("You can only edit your own comments");
+      throw new Error("You can only edit your own Questions and Replies");
     }
 
     return tx
@@ -150,10 +154,10 @@ export function softDeleteComment(
   return db.transaction((tx) => {
     const existing = getComment(tx, input.commentId);
     if (!existing) {
-      throw new Error("Comment not found");
+      throw new Error("Question or Reply not found");
     }
     if (existing.userId !== input.actorId && !input.isStaff) {
-      throw new Error("You can only delete your own comments");
+      throw new Error("You can only delete your own Questions and Replies");
     }
     if (existing.deletedAt !== null) {
       return existing;

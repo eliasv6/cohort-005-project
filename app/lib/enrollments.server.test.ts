@@ -28,6 +28,16 @@ beforeEach(() => {
     .get();
 });
 
+/** What `work` throws: claimSeat refuses with a thrown response. */
+function thrownBy(work: () => unknown) {
+  try {
+    work();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected it to throw");
+}
+
 function purchasesOf(userId: number) {
   return db
     .select()
@@ -98,7 +108,7 @@ describe("an Individual Purchase", () => {
         amountPaid: 4900,
         country: null,
       })
-    ).toThrow("User is already enrolled in this course");
+    ).toThrow("This Student already has an Enrollment on this course");
     expect(purchasesOf(base.user.id)).toHaveLength(1);
   });
 });
@@ -114,7 +124,6 @@ describe("claiming a Seat", () => {
     });
 
     expect(result).toMatchObject({
-      ok: true,
       enrollment: {
         userId: base.user.id,
         courseId: base.course.id,
@@ -134,12 +143,17 @@ describe("claiming a Seat", () => {
 
   it("refuses a code that does not exist", () => {
     expect(
-      claimSeat(db, NOW, {
-        code: "NOPE",
-        userId: base.user.id,
-        userCountry: "",
-      })
-    ).toEqual({ ok: false, error: "Coupon not found" });
+      thrownBy(() =>
+        claimSeat(db, NOW, {
+          code: "NOPE",
+          userId: base.user.id,
+          userCountry: "",
+        })
+      )
+    ).toMatchObject({
+      data: "No Seat has this redeem code.",
+      init: { status: 404 },
+    });
   });
 
   it("refuses a Seat someone has already claimed", () => {
@@ -151,12 +165,17 @@ describe("claiming a Seat", () => {
     });
 
     expect(
-      claimSeat(db, NOW, {
-        code: seat.code,
-        userId: base.user.id,
-        userCountry: "",
-      })
-    ).toEqual({ ok: false, error: "Coupon has already been redeemed" });
+      thrownBy(() =>
+        claimSeat(db, NOW, {
+          code: seat.code,
+          userId: base.user.id,
+          userCountry: "",
+        })
+      )
+    ).toMatchObject({
+      data: "This Seat has already been claimed.",
+      init: { status: 409 },
+    });
   });
 
   it("holds a Seat while its Team Licence has an Open Refund Request", () => {
@@ -170,12 +189,14 @@ describe("claiming a Seat", () => {
       .run();
 
     expect(
-      claimSeat(db, NOW, {
-        code: seat.code,
-        userId: base.user.id,
-        userCountry: "",
-      })
-    ).toEqual({ ok: false, error: SEAT_ON_HOLD });
+      thrownBy(() =>
+        claimSeat(db, NOW, {
+          code: seat.code,
+          userId: base.user.id,
+          userCountry: "",
+        })
+      )
+    ).toMatchObject({ data: SEAT_ON_HOLD, init: { status: 409 } });
   });
 
   it("refuses a Seat whose Team Licence was refunded", () => {
@@ -186,12 +207,14 @@ describe("claiming a Seat", () => {
       .run();
 
     expect(
-      claimSeat(db, NOW, {
-        code: seat.code,
-        userId: base.user.id,
-        userCountry: "",
-      })
-    ).toEqual({ ok: false, error: SEAT_REFUNDED });
+      thrownBy(() =>
+        claimSeat(db, NOW, {
+          code: seat.code,
+          userId: base.user.id,
+          userCountry: "",
+        })
+      )
+    ).toMatchObject({ data: SEAT_REFUNDED, init: { status: 409 } });
   });
 
   it("refuses a Student who already has an Enrollment on the course", () => {
@@ -204,27 +227,33 @@ describe("claiming a Seat", () => {
     const { seat } = buySeat(null);
 
     expect(
-      claimSeat(db, NOW, {
-        code: seat.code,
-        userId: base.user.id,
-        userCountry: "",
-      })
-    ).toEqual({ ok: false, error: "You are already enrolled in this course" });
+      thrownBy(() =>
+        claimSeat(db, NOW, {
+          code: seat.code,
+          userId: base.user.id,
+          userCountry: "",
+        })
+      )
+    ).toMatchObject({
+      data: "You are already enrolled in this course.",
+      init: { status: 409 },
+    });
   });
 
   it("refuses a Student in a different country from the buyer", () => {
     const { seat } = buySeat("US");
 
     expect(
-      claimSeat(db, NOW, {
-        code: seat.code,
-        userId: base.user.id,
-        userCountry: "BR",
-      })
-    ).toEqual({
-      ok: false,
-      error:
-        "This coupon can only be redeemed from the same country as the purchaser",
+      thrownBy(() =>
+        claimSeat(db, NOW, {
+          code: seat.code,
+          userId: base.user.id,
+          userCountry: "BR",
+        })
+      )
+    ).toMatchObject({
+      data: "This Seat can only be claimed from the same country as the purchaser.",
+      init: { status: 403 },
     });
   });
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { NotificationCategory } from "./catalogue";
+import { notificationCategories, type NotificationCategory } from "./catalogue";
 
 // ─── Notification preferences: the contract ───
 // GET and PUT /api/notifications/preferences speak these shapes, and both
@@ -19,12 +19,7 @@ export const mutableCategories = {
   instructor: ["discussion", "course-activity"],
 } as const satisfies Record<PreferenceRole, readonly NotificationCategory[]>;
 
-const category = z.enum([
-  "discussion",
-  "motivation",
-  "courses",
-  "course-activity",
-]) satisfies z.ZodType<NotificationCategory>;
+const category = z.enum(notificationCategories);
 
 export const notificationPreferencesSchema = z
   .object({

@@ -1,6 +1,6 @@
 import { signUserToken } from "@knocklabs/node";
-import { data } from "react-router";
 import type { KnockConfig } from "./config.server";
+import { forSessionUser, NO_STORE } from "./session-route.server";
 
 // ─── Feed token ───
 // GET /api/notifications/token. Enhanced security is on, so the browser reads
@@ -10,32 +10,24 @@ import type { KnockConfig } from "./config.server";
 
 const TOKEN_LIFETIME_SECONDS = 60 * 60;
 
-const NO_STORE = { "Cache-Control": "no-store" };
-
 export type FeedToken = { userId: string; token: string };
 
 /**
  * The session user's feed token: 200 `{ userId, token }`, 204 when Knock is
  * not configured, and a thrown 401 when there is no session user.
  */
-export async function signFeedToken(
+export function signFeedToken(
   userId: number | null,
   config: KnockConfig | null
 ): Promise<Response> {
-  if (userId === null) {
-    throw data("Select a user from the DevUI panel.", {
-      status: 401,
-      headers: NO_STORE,
-    });
-  }
-  if (!config) return new Response(null, { status: 204, headers: NO_STORE });
-
-  const body: FeedToken = {
-    userId: String(userId),
-    token: await signUserToken(String(userId), {
-      signingKey: config.signingKey,
-      expiresInSeconds: TOKEN_LIFETIME_SECONDS,
-    }),
-  };
-  return Response.json(body, { headers: NO_STORE });
+  return forSessionUser(userId, config, async (userId, config) => {
+    const body: FeedToken = {
+      userId: String(userId),
+      token: await signUserToken(String(userId), {
+        signingKey: config.signingKey,
+        expiresInSeconds: TOKEN_LIFETIME_SECONDS,
+      }),
+    };
+    return Response.json(body, { headers: NO_STORE });
+  });
 }

@@ -3,6 +3,7 @@ import { data } from "react-router";
 import { UserRole, users } from "~/db/schema";
 import type { Queryable } from "~/db/types";
 import type { NotificationCategory } from "./catalogue";
+import { forSessionUser, NO_STORE } from "./session-route.server";
 import {
   courseMotivationMuted,
   courseMotivationUnmuted,
@@ -41,7 +42,6 @@ import {
 // Enrollment's lane, in one transaction. It reads the categories from Knock
 // first, so a Knock failure writes nothing.
 
-const NO_STORE = { "Cache-Control": "no-store" };
 
 type Recipient = { id: number; name: string; email: string; role: PreferenceRole };
 
@@ -136,26 +136,20 @@ function oneAtATime<T>(userId: number, work: () => Promise<T>): Promise<T> {
  * 200 `NotificationPreferences`, 204 when Knock is not configured, and a
  * thrown 401 without a session user.
  */
-export async function getNotificationPreferences(
+export function getNotificationPreferences(
   db: Queryable,
   userId: number | null,
   transport: KnockTransport | null
 ): Promise<Response> {
-  if (userId === null) {
-    throw data("Select a user from the DevUI panel.", {
-      status: 401,
-      headers: NO_STORE,
-    });
-  }
-  if (!transport) return new Response(null, { status: 204, headers: NO_STORE });
-
-  const recipient = resolveRecipient(db, userId);
-  // A user Knock has never identified has nothing muted.
-  const categories =
-    (await callKnock(() =>
-      transport.getCategoryPreferences(String(recipient.id))
-    )) ?? {};
-  return respond(db, recipient, categories);
+  return forSessionUser(userId, transport, async (userId, transport) => {
+    const recipient = resolveRecipient(db, userId);
+    // A user Knock has never identified has nothing muted.
+    const categories =
+      (await callKnock(() =>
+        transport.getCategoryPreferences(String(recipient.id))
+      )) ?? {};
+    return respond(db, recipient, categories);
+  });
 }
 
 /**
@@ -165,21 +159,25 @@ export async function getNotificationPreferences(
  * can't mute, or a course the user has no Enrollment on; otherwise as the
  * GET. `now` is the course mute's clock.
  */
-export async function updateNotificationPreferences(
+export function updateNotificationPreferences(
   db: Queryable,
   userId: number | null,
   body: unknown,
   transport: KnockTransport | null,
   now: Date = new Date()
 ): Promise<Response> {
-  if (userId === null) {
-    throw data("Select a user from the DevUI panel.", {
-      status: 401,
-      headers: NO_STORE,
-    });
-  }
-  if (!transport) return new Response(null, { status: 204, headers: NO_STORE });
+  return forSessionUser(userId, transport, (userId, transport) =>
+    applyPreferenceUpdate(db, userId, body, transport, now)
+  );
+}
 
+async function applyPreferenceUpdate(
+  db: Queryable,
+  userId: number,
+  body: unknown,
+  transport: KnockTransport,
+  now: Date
+): Promise<Response> {
   const recipient = resolveRecipient(db, userId);
   const parsed = preferenceUpdateSchema.safeParse(body);
   if (!parsed.success) {

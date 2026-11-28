@@ -21,8 +21,9 @@ import {
 // straight away, then PUTs, and rolls back if saving fails. Platform Admins
 // don't get the card. Key it on the user id, so a DevUI user switch refetches.
 //
-// Under "Your progress", a Student sees the courses they muted from Inbox
-// rows, each with Unmute. Unmuting waits for the server, which re-arms that
+// Under "Your progress", anyone who muted courses from Inbox rows sees them,
+// each with Unmute. An Instructor (no Your progress switch) gets the list as
+// its own row. Unmuting waits for the server, which re-arms that
 // course's nudges, then drops the course from the list.
 
 const ENDPOINT = "/api/notifications/preferences";
@@ -252,7 +253,7 @@ export function NotificationPreferencesCard({
                     onCheckedChange={(on) => void change(category, !on)}
                     aria-describedby={`${id}-description`}
                   />
-                  {category === "motivation" && role === "student" && (
+                  {category === "motivation" && (
                     <MutedCourseList
                       courses={state.courses}
                       unmuting={unmuting}
@@ -262,6 +263,25 @@ export function NotificationPreferencesCard({
                 </li>
               );
             })}
+            {/* An Instructor with an Enrollment has no Your progress switch,
+                but can mute a course from Inbox rows, so they need Unmute. */}
+            {!state.categories.some(({ category }) => category === "motivation") &&
+              state.courses.length > 0 && (
+                <li className="flex flex-wrap items-start gap-x-4 gap-y-3">
+                  <div className="flex-1 space-y-1">
+                    <p className="text-sm font-medium">Your progress</p>
+                    <p className="text-sm text-muted-foreground">
+                      Courses you take whose progress Notifications you muted
+                      from your Inbox.
+                    </p>
+                  </div>
+                  <MutedCourseList
+                    courses={state.courses}
+                    unmuting={unmuting}
+                    onUnmute={(courseId) => void unmuteCourse(courseId)}
+                  />
+                </li>
+              )}
           </ul>
         )}
       </CardContent>

@@ -16,6 +16,8 @@ type TestDb = ReturnType<typeof createTestDb>;
 
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 const LATER = new Date("2026-12-01T12:00:05.000Z");
+/** 10 s after LATER: an archive waits that long after the triggers it archives. */
+const HELD = new Date("2026-12-01T12:00:15.000Z");
 
 let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
@@ -304,17 +306,30 @@ describe("new-material when announced lessons are deleted", () => {
     await drainOutbox(db, LATER, knock);
 
     deleteLesson(db, LATER, { lessonId: joins.id });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
     expect(knock.bulkArchives).toEqual([]);
 
     deleteLesson(db, LATER, { lessonId: outerJoins.id });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
     expect(knock.bulkArchives).toEqual([
       {
         workflow: "new-material",
         triggerData: { announcement_id: String(announcement.id) },
       },
     ]);
+  });
+
+  it("holds the archive until 10 s after the Announcement's Notifications were sent", async () => {
+    announce([joins.id]);
+    await drainOutbox(db, LATER, knock);
+
+    deleteLesson(db, LATER, { lessonId: joins.id });
+    await drainOutbox(db, new Date(HELD.getTime() - 1), knock);
+    expect(knock.bulkArchives).toEqual([]);
+    expect(knock.feed(String(base.user.id))).toHaveLength(1);
+
+    await drainOutbox(db, HELD, knock);
+    expect(knock.feed(String(base.user.id))).toEqual([]);
   });
 
   it("archives once when a module delete takes every announced lesson", async () => {
@@ -328,7 +343,7 @@ describe("new-material when announced lessons are deleted", () => {
       .find((lesson) => lesson.id === joins.id);
     if (!joinsModule) throw new Error("lesson missing");
     deleteModule(db, LATER, { moduleId: joinsModule.moduleId });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([
       {
@@ -344,7 +359,7 @@ describe("new-material when announced lessons are deleted", () => {
     await drainOutbox(db, LATER, knock);
 
     deleteLesson(db, LATER, { lessonId: joins.id });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([
       {
@@ -359,7 +374,7 @@ describe("new-material when announced lessons are deleted", () => {
     await drainOutbox(db, LATER, knock);
 
     deleteLesson(db, LATER, { lessonId: outerJoins.id });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([]);
   });
@@ -371,11 +386,11 @@ describe("new-material when announced lessons are deleted", () => {
     knock.failNext("bulkArchive");
     deleteLesson(db, LATER, { lessonId: joins.id });
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const first = await drainOutbox(db, LATER, knock);
+    const first = await drainOutbox(db, HELD, knock);
     expect(first.failedAttempts).toBe(1);
     expect(knock.bulkArchives).toEqual([]);
 
-    await drainOutbox(db, new Date(LATER.getTime() + 60_000), knock);
+    await drainOutbox(db, new Date(HELD.getTime() + 60_000), knock);
     expect(knock.bulkArchives).toEqual([
       {
         workflow: "new-material",

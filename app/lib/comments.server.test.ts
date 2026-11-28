@@ -74,9 +74,11 @@ describe("posting a Question or Reply", () => {
   });
 
   it("refuses an empty body and one over the limit", () => {
-    expect(() => askQuestion("   ")).toThrow("Comment cannot be empty");
+    expect(() => askQuestion("   ")).toThrow(
+      "A Question or Reply cannot be empty"
+    );
     expect(() => askQuestion("x".repeat(MAX_COMMENT_LENGTH + 1))).toThrow(
-      `Comment must be ${MAX_COMMENT_LENGTH} characters or fewer`
+      `A Question or Reply must be ${MAX_COMMENT_LENGTH} characters or fewer`
     );
   });
 
@@ -109,7 +111,7 @@ describe("posting a Question or Reply", () => {
         parentId: question.id,
         body: "Wrong place.",
       })
-    ).toThrow("Parent comment belongs to a different lesson");
+    ).toThrow("That Question is on a different lesson");
   });
 
   it("refuses a lesson that does not exist", () => {
@@ -149,7 +151,7 @@ describe("editing a comment", () => {
         authorId: base.instructor.id,
         body: "Changed.",
       })
-    ).toThrow("You can only edit your own comments");
+    ).toThrow("You can only edit your own Questions and Replies");
   });
 });
 
@@ -192,7 +194,7 @@ describe("soft-deleting a Question or Reply", () => {
         actorId: someoneElse.id,
         isStaff: false,
       })
-    ).toThrow("You can only delete your own comments");
+    ).toThrow("You can only delete your own Questions and Replies");
   });
 
   it("keeps the first deletion time when deleted twice", () => {
@@ -226,6 +228,33 @@ describe("soft-deleting a Question or Reply", () => {
         authorId: base.user.id,
         body: "Back again.",
       })
-    ).toThrow("Comment has been deleted");
+    ).toThrow("This Question has been deleted");
+  });
+});
+
+describe("a Question or Reply that doesn't exist", () => {
+  it("is refused by name when replying, editing or deleting", () => {
+    expect(() =>
+      postComment(db, NOW, {
+        authorId: base.user.id,
+        lessonId,
+        parentId: 999,
+        body: "Hello?",
+      })
+    ).toThrow("Question not found");
+    expect(() =>
+      editComment(db, NOW, {
+        commentId: 999,
+        authorId: base.user.id,
+        body: "x",
+      })
+    ).toThrow("Question or Reply not found");
+    expect(() =>
+      softDeleteComment(db, NOW, {
+        commentId: 999,
+        actorId: base.user.id,
+        isStaff: false,
+      })
+    ).toThrow("Question or Reply not found");
   });
 });

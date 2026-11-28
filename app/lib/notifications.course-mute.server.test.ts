@@ -12,6 +12,7 @@ import {
   updateNotificationPreferences,
   type FakeKnock,
 } from "./notifications.server";
+import { canMuteForCourse } from "./notifications/catalogue";
 
 // The per-course Motivation mute. A Student mutes progress Notifications for
 // one course from an Inbox row, and unmutes it from the settings card, both
@@ -556,6 +557,33 @@ describe("the preferences routes and course mutes", () => {
     ]);
   });
 
+  it("lets an Instructor unmute a course they muted, which the settings card lists for them", async () => {
+    makeIndividualPurchase(db, ENROLLED, {
+      buyerId: base.instructor.id,
+      courseId: base.course.id,
+      amountPaid: 4900,
+      country: "US",
+    });
+    await setCourseMute(
+      true,
+      after(ENROLLED, HOUR),
+      base.course.id,
+      base.instructor.id
+    );
+    expect((await read(base.instructor.id)).body.courses).toEqual([
+      { courseId: base.course.id, title: base.course.title },
+    ]);
+
+    const unmuted = await setCourseMute(
+      false,
+      after(ENROLLED, DAY),
+      base.course.id,
+      base.instructor.id
+    );
+
+    expect(unmuted.body.courses).toEqual([]);
+  });
+
   it("refuses a course the user has no Enrollment on, and arms nothing", async () => {
     await expect(mute(after(ENROLLED, HOUR))).rejects.toMatchObject({
       init: { status: 400 },
@@ -610,5 +638,26 @@ describe("the preferences routes and course mutes", () => {
 
     expect(response.status).toBe(204);
     expect((await read(base.user.id)).body.courses).toEqual([]);
+  });
+});
+
+describe("which Inbox rows offer Mute this course", () => {
+  it("is Not started, Inactive and halfway only", () => {
+    const offered = [
+      "question-answered",
+      "new-reply",
+      "new-material",
+      "refund-request-decided",
+      "not-started",
+      "inactive",
+      "halfway",
+      "course-completed",
+      "new-question",
+      "instructor-new-reply",
+      "course-activity",
+      "not-a-workflow",
+    ].filter(canMuteForCourse);
+
+    expect(offered).toEqual(["not-started", "inactive", "halfway"]);
   });
 });

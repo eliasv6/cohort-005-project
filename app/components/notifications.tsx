@@ -20,7 +20,20 @@ import {
   type FeedItem,
 } from "@knocklabs/client";
 import type Knock from "@knocklabs/client";
-import { Bell } from "lucide-react";
+import {
+  Bell,
+  BookOpen,
+  ChartColumn,
+  MessageSquare,
+  Receipt,
+  TrendingUp,
+  Trophy,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  notificationType,
+  type NotificationIcon,
+} from "~/lib/notifications/catalogue";
 import { cn } from "~/lib/utils";
 
 // ─── Notifications on the client ───
@@ -464,6 +477,21 @@ function toNodes(node: Node, key: string): ReactNode {
   if (tag === "code") return <code key={key}>{children}</code>;
   // Paragraphs and anything else: keep the text, drop the element.
   return <span key={key}>{children}</span>;
+}
+
+const ICONS: Record<NotificationIcon, LucideIcon> = {
+  discussion: MessageSquare,
+  progress: TrendingUp,
+  completed: Trophy,
+  course: BookOpen,
+  refund: Receipt,
+  "course-activity": ChartColumn,
+};
+
+/** The item's type icon, from its catalogue entry (a bell for an unknown type). */
+export function typeIcon(item: FeedItem): LucideIcon {
+  const type = notificationType(item.source.key);
+  return type ? ICONS[type.icon] : Bell;
 }
 
 /** The item's wording. Client only: feed items never render during SSR. */

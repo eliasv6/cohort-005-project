@@ -171,7 +171,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   try {
     postComment(db, new Date(), {
-      authorId: access.userId!,
+      authorId: access.userId,
       lessonId,
       parentId: question.id,
       body: parsed.data.body,
