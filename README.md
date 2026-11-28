@@ -86,19 +86,22 @@ You don't need these yet, but you'll be asked for them along the way. Both have 
 
 ## Scripts
 
-| Command                      | Description                                  |
-| ---------------------------- | -------------------------------------------- |
-| `npm run dev`                | Start the development server                 |
-| `npm run build`              | Build for production                         |
-| `npm run test`               | Run tests with Vitest                        |
-| `npm run test:watch`         | Run tests in watch mode                      |
-| `npm run typecheck`          | Type-check the project                       |
-| `npm run db:generate`        | Generate a migration from the schema         |
-| `npm run db:migrate`         | Run database migrations                      |
-| `npm run db:seed`            | Reseed the database (drops and recreates it) |
-| `npm run reset <slug>`       | Reset your repo to a lesson checkpoint       |
-| `npm run cherry-pick <slug>` | Cherry-pick a lesson's solution              |
-| `npm run pull`               | Merge the course repo's latest `main` in     |
+| Command                          | Description                                     |
+| -------------------------------- | ----------------------------------------------- |
+| `npm run dev`                    | Start the development server                    |
+| `npm run build`                  | Build for production                            |
+| `npm run test`                   | Run tests with Vitest                           |
+| `npm run test:watch`             | Run tests in watch mode                         |
+| `npm run typecheck`              | Type-check the project                          |
+| `npm run db:generate`            | Generate a migration from the schema            |
+| `npm run db:migrate`             | Run database migrations                         |
+| `npm run db:seed`                | Reseed the database (drops and recreates it)    |
+| `npm run db:backfill-motivation` | Launch the Motivation notifications (see below) |
+| `npm run reset <slug>`           | Reset your repo to a lesson checkpoint          |
+| `npm run cherry-pick <slug>`     | Cherry-pick a lesson's solution                 |
+| `npm run pull`                   | Merge the course repo's latest `main` in        |
+
+`npm run db:backfill-motivation` is a one-off for the Motivation notifications' launch, run against `data.db` after `npm run db:seed`. In one transaction, it stamps Completed and halfway silently on existing Enrollments, sets when each Student was last active, and queues the nudges still to come (Not started, Inactive) in the notification outbox. It never calls Knock: the dev server's drainer sends the queued rows, paced, when it next starts, so start or restart `npm run dev` afterwards. Running it a second time queues nothing more.
 
 ## Course Structure
 
