@@ -41,6 +41,11 @@ const discussionPayload = basePayload.extend({
   question_id: id,
 });
 
+/** Types 1, 2 and 11: a Discussion Notification about one Reply. */
+const replyPayload = discussionPayload.extend({
+  reply_id: id,
+});
+
 /** Your progress types: the Enrollment, and the lesson the link points at. */
 const progressPayload = basePayload.extend({
   enrollment_id: id,
@@ -76,6 +81,22 @@ const newMaterialPayload = basePayload
   .strict();
 
 export const notificationCatalogue = {
+  "question-answered": {
+    number: 1,
+    category: "discussion",
+    recipientRole: "student",
+    tab: "discussion",
+    actor: "required",
+    data: replyPayload.strict(),
+  },
+  "new-reply": {
+    number: 2,
+    category: "discussion",
+    recipientRole: "student",
+    tab: "discussion",
+    actor: "required",
+    data: replyPayload.strict(),
+  },
   "new-material": {
     number: 3,
     category: "courses",
@@ -110,6 +131,14 @@ export const notificationCatalogue = {
     tab: "your-progress",
     actor: "none",
     data: progressPayload.strict(),
+  },
+  "instructor-new-reply": {
+    number: 11,
+    category: "discussion",
+    recipientRole: "instructor",
+    tab: "questions-and-replies",
+    actor: "required",
+    data: replyPayload.strict(),
   },
   "refund-request-decided": {
     number: 4,

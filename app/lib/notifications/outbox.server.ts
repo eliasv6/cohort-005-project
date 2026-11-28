@@ -49,26 +49,30 @@ export function enqueueTrigger<K extends WorkflowKey>(
 }
 
 export type EnqueueBulkArchive = {
-  workflow: WorkflowKey;
-  /** Flat trigger-data filter, ids as strings, e.g. `{ reply_id: "22" }`. */
+  /** Limits the archive to one workflow. Leave it out for every workflow. */
+  workflow?: WorkflowKey;
+  /** Flat id filters on the messages' trigger data, e.g. `{ reply_id: "42" }`. */
   triggerData: Record<string, string>;
   lane?: string;
 };
 
 /**
- * Writes a bulk-archive row (every recipient's Unread messages of one
- * workflow matching the trigger data) in the caller's transaction and nudges
- * the drainer.
+ * Writes a bulk archive of Unread messages in the caller's transaction and
+ * nudges the drainer. Safe to send more than once: it only touches Unread
+ * messages, so read ones stay in Inbox history.
  */
 export function enqueueBulkArchive(
   tx: Queryable,
   now: Date,
   archive: EnqueueBulkArchive
 ) {
+  if (Object.keys(archive.triggerData).length === 0) {
+    throw new Error("An archive needs at least one trigger-data filter");
+  }
   tx.insert(notificationOutbox)
     .values({
       operation: OutboxOperation.Archive,
-      workflow: archive.workflow,
+      workflow: archive.workflow ?? null,
       recipients: [],
       actorId: null,
       data: archive.triggerData,
@@ -79,15 +83,15 @@ export function enqueueBulkArchive(
   nudgeDrainer();
 }
 
-function stringRecord(data: Record<string, unknown>): Record<string, string> {
-  const result: Record<string, string> = {};
+function archiveTriggerData(data: Record<string, unknown>) {
+  const filters: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
     if (typeof value !== "string") {
       throw new Error(`Archive filter "${key}" is not a string`);
     }
-    result[key] = value;
+    filters[key] = value;
   }
-  return result;
+  return filters;
 }
 
 function identify(db: Queryable, userIds: number[]): Map<number, KnockUser> {
@@ -135,12 +139,12 @@ async function send(db: Db, row: OutboxRow, transport: KnockTransport) {
     }
     case OutboxOperation.Archive: {
       const workflow = row.workflow;
-      if (workflow === null || !isWorkflowKey(workflow)) {
+      if (workflow !== null && !isWorkflowKey(workflow)) {
         throw new Error(`Unknown workflow "${workflow}" on an archive row`);
       }
       await transport.bulkArchive({
         workflow,
-        triggerData: stringRecord(row.data),
+        triggerData: archiveTriggerData(row.data),
       });
       return;
     }
