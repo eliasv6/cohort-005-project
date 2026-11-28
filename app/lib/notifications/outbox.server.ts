@@ -10,6 +10,7 @@ import {
   lte,
   min,
   or,
+  sql,
 } from "drizzle-orm";
 import { notificationOutbox, OutboxOperation, users } from "~/db/schema";
 import type { Db, Queryable } from "~/db/types";
@@ -40,6 +41,8 @@ import {
 //   started re-armed after a declined Refund Request) waits until 10 s after
 //   that cancel was sent, since Knock may let a cancel overtake a later
 //   trigger with its key.
+// - A bulk archive waits until 10 s after every trigger it would archive was
+//   sent, and never goes before one of them that is still unsent.
 // - A Course Activity send waits 10 s after the previous one on its lane, and
 //   one with a later bump waiting behind it is skipped (merged).
 // - Retryable errors (network, timeout, 5xx, 429) back off 30 s, 1 m, 2 m …
@@ -307,11 +310,35 @@ async function send(
   }
 }
 
+type EarlierRow = { sentAt: string | null; failedAt: string | null };
+
+/**
+ * When a row that waits for the given earlier rows may go, if not yet: 10 s
+ * after the latest of them was sent. While one of them is still waiting, look
+ * again in 10 s. A failed one never reached Knock, so it holds nothing.
+ */
+function heldBehind(earlier: EarlierRow[], now: Date): Date | null {
+  const reached = earlier.filter((row) => row.failedAt === null);
+  if (reached.length === 0) return null;
+  if (reached.some((row) => row.sentAt === null)) {
+    return new Date(now.getTime() + KEY_HOLD_MS);
+  }
+  const latestSent = Math.max(
+    ...reached.map((row) => Date.parse(row.sentAt ?? ""))
+  );
+  const until = new Date(latestSent + KEY_HOLD_MS);
+  return until > now ? until : null;
+}
+
+const earlierRowFields = {
+  sentAt: notificationOutbox.sentAt,
+  failedAt: notificationOutbox.failedAt,
+};
+
 /**
  * When a cancel or a keyed trigger may go, if not yet: 10 s after the latest
  * earlier row of the other kind (trigger for a cancel, cancel for a trigger)
- * with its workflow and key was sent. While that row is still waiting, look
- * again in 10 s.
+ * with its workflow and key was sent.
  */
 function keyHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
   const waitsFor =
@@ -323,10 +350,7 @@ function keyHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
   if (waitsFor === null) return null;
   if (row.workflow === null || row.cancellationKey === null) return null;
   const earlier = db
-    .select({
-      sentAt: notificationOutbox.sentAt,
-      failedAt: notificationOutbox.failedAt,
-    })
+    .select(earlierRowFields)
     .from(notificationOutbox)
     .where(
       and(
@@ -339,11 +363,36 @@ function keyHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
     .orderBy(desc(notificationOutbox.id))
     .limit(1)
     .get();
-  // None, or one that never reached Knock: nothing to wait for.
-  if (!earlier || earlier.failedAt !== null) return null;
-  if (earlier.sentAt === null) return new Date(now.getTime() + KEY_HOLD_MS);
-  const until = new Date(Date.parse(earlier.sentAt) + KEY_HOLD_MS);
-  return until > now ? until : null;
+  return heldBehind(earlier ? [earlier] : [], now);
+}
+
+/**
+ * When a bulk archive may go, if not yet: 10 s after every earlier trigger
+ * whose messages it would archive (its workflow, if it names one, and its
+ * trigger-data filter) was sent, since Knock creates messages asynchronously
+ * and an archive that arrives first finds nothing to archive.
+ */
+function archiveHeldUntil(db: Queryable, row: OutboxRow, now: Date) {
+  if (row.operation !== OutboxOperation.Archive) return null;
+  const filters = Object.entries(archiveTriggerData(row.data)).map(
+    ([key, value]) =>
+      sql`json_extract(${notificationOutbox.data}, ${`$.${key}`}) = ${value}`
+  );
+  const earlier = db
+    .select(earlierRowFields)
+    .from(notificationOutbox)
+    .where(
+      and(
+        eq(notificationOutbox.operation, OutboxOperation.Trigger),
+        row.workflow === null
+          ? undefined
+          : eq(notificationOutbox.workflow, row.workflow),
+        lt(notificationOutbox.id, row.id),
+        ...filters
+      )
+    )
+    .all();
+  return heldBehind(earlier, now);
 }
 
 // ─── Failures ───
@@ -527,7 +576,9 @@ export async function drainOutbox(
     }
 
     const heldUntil =
-      keyHeldUntil(db, row, now) ?? courseActivityHeldUntil(db, row, now);
+      keyHeldUntil(db, row, now) ??
+      archiveHeldUntil(db, row, now) ??
+      courseActivityHeldUntil(db, row, now);
     if (heldUntil) {
       db.update(notificationOutbox)
         .set({ nextAttemptAt: heldUntil.toISOString() })

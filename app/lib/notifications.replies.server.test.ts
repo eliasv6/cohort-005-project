@@ -19,6 +19,13 @@ type TestDb = ReturnType<typeof createTestDb>;
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 const LATER = new Date("2026-12-01T12:00:05.000Z");
 
+function after(date: Date, ms: number) {
+  return new Date(date.getTime() + ms);
+}
+
+/** 10 s after LATER: an archive waits that long after the triggers it archives. */
+const HELD = after(LATER, 10_000);
+
 let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
 let lessonId: number;
@@ -462,7 +469,7 @@ describe("soft-deleting a Reply", () => {
       actorId: base.instructor.id,
       isStaff: true,
     });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([
       { workflow: null, triggerData: { reply_id: String(answer.id) } },
@@ -483,7 +490,7 @@ describe("soft-deleting a Reply", () => {
       actorId: base.instructor.id,
       isStaff: true,
     });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(feed(base.user.id)).toEqual([`question-answered ${answer.id}`]);
   });
@@ -500,6 +507,7 @@ describe("soft-deleting a Reply", () => {
       });
     }
     await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toHaveLength(1);
   });
@@ -517,10 +525,10 @@ describe("soft-deleting a Reply", () => {
       actorId: base.instructor.id,
       isStaff: true,
     });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
     expect(feed(base.user.id)).toEqual([`question-answered ${answer.id}`]);
 
-    await drainOutbox(db, new Date(LATER.getTime() + 30_000), knock);
+    await drainOutbox(db, after(HELD, 30_000), knock);
     expect(feed(base.user.id)).toEqual([]);
   });
 
@@ -542,6 +550,76 @@ describe("soft-deleting a Reply", () => {
   });
 });
 
+describe("an archive waits for the Notifications it archives", () => {
+  it("holds a Reply's archive until 10 s after its Notifications were sent", async () => {
+    enroll(base.user.id);
+    const question = ask(base.user.id);
+    const answer = reply(base.instructor.id, question.id);
+    await drainOutbox(db, LATER, knock);
+
+    softDeleteComment(db, LATER, {
+      commentId: answer.id,
+      actorId: base.instructor.id,
+      isStaff: true,
+    });
+    await drainOutbox(db, after(LATER, 9_000), knock);
+    expect(knock.bulkArchives).toEqual([]);
+
+    await drainOutbox(db, after(LATER, 10_000), knock);
+    expect(knock.bulkArchives).toEqual([
+      { workflow: null, triggerData: { reply_id: String(answer.id) } },
+    ]);
+    expect(feed(base.user.id)).toEqual([]);
+  });
+
+  it("never goes before a Notification it archives that is still unsent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    enroll(base.user.id);
+    const question = ask(base.user.id);
+    await settle();
+
+    knock.failNext("trigger");
+    const answer = reply(base.instructor.id, question.id);
+    softDeleteComment(db, NOW, {
+      commentId: answer.id,
+      actorId: base.instructor.id,
+      isStaff: true,
+    });
+    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, after(LATER, 20_000), knock);
+    expect(knock.bulkArchives).toEqual([]);
+
+    await drainOutbox(db, after(LATER, 30_000), knock);
+    expect(feed(base.user.id)).toEqual([`question-answered ${answer.id}`]);
+    expect(knock.bulkArchives).toEqual([]);
+
+    await drainOutbox(db, after(LATER, 40_000), knock);
+    expect(feed(base.user.id)).toEqual([]);
+  });
+
+  it("holds a Question's archive for its new-question only", async () => {
+    enroll(base.user.id);
+    const question = ask(base.user.id);
+    await drainOutbox(db, NOW, knock);
+    reply(base.instructor.id, question.id);
+    await drainOutbox(db, LATER, knock);
+
+    softDeleteComment(db, LATER, {
+      commentId: question.id,
+      actorId: base.user.id,
+      isStaff: false,
+    });
+    await drainOutbox(db, after(NOW, 10_000), knock);
+
+    expect(knock.bulkArchives).toEqual([
+      {
+        workflow: "new-question",
+        triggerData: { question_id: String(question.id) },
+      },
+    ]);
+  });
+});
+
 describe("soft-deleting a Question", () => {
   it("archives only the Unread new-question about it, keeping its Reply Notifications", async () => {
     enroll(base.user.id);
@@ -559,7 +637,7 @@ describe("soft-deleting a Question", () => {
       actorId: base.user.id,
       isStaff: false,
     });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([
       {
@@ -589,7 +667,7 @@ describe("deleting the lesson a thread is on", () => {
     ]);
 
     deleteLesson(db, LATER, { lessonId });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([
       {
@@ -614,10 +692,11 @@ describe("deleting the lesson a thread is on", () => {
       isStaff: true,
     });
     await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
     knock.bulkArchives.length = 0;
 
     deleteLesson(db, LATER, { lessonId });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([
       {
@@ -639,7 +718,7 @@ describe("deleting the lesson a thread is on", () => {
       .get()!;
 
     deleteModule(db, LATER, { moduleId });
-    await drainOutbox(db, LATER, knock);
+    await drainOutbox(db, HELD, knock);
 
     expect(knock.bulkArchives).toEqual([
       {
