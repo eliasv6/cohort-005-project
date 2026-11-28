@@ -8,7 +8,9 @@ import { z } from "zod";
 // the Inbox can read the tabs and categories too.
 //
 // To add a type: add an entry below. Build its `data` from `basePayload` (and
-// `discussionPayload` for Discussion types), then `.strict()` it.
+// `discussionPayload` for Discussion types), then `.strict()` it. The entry
+// also says how the client shows it (`icon`, a toast's `toastAction`, whether
+// its row offers `mutableForCourse`), so no other table needs a new row.
 
 /** Knock workflow categories: what Mutes and the Inbox's type tabs work by. */
 export const notificationCategories = [
@@ -59,6 +61,18 @@ const progressPayload = basePayload.extend({
   lesson_title: z.string().min(1),
 });
 
+/**
+ * The icon an Inbox row and a toast show. The client maps each name to its
+ * icon component, so the catalogue stays free of UI imports.
+ */
+export type NotificationIcon =
+  | "discussion"
+  | "progress"
+  | "completed"
+  | "course"
+  | "refund"
+  | "course-activity";
+
 export type NotificationType = {
   /** The type's number in the spec's catalogue table. */
   number: number;
@@ -72,6 +86,11 @@ export type NotificationType = {
    * dashboard), so a category Mute never hides it.
    */
   overridesPreferences?: true;
+  icon: NotificationIcon;
+  /** A Discussion toast's action, worded for the type ("View thread" if unset). */
+  toastAction?: string;
+  /** Its Inbox row offers "Mute this course" (Your progress for one course). */
+  mutableForCourse?: true;
   data: z.ZodType<Record<string, unknown>>;
 };
 
@@ -99,6 +118,8 @@ export const notificationCatalogue = {
     recipientRole: "student",
     tab: "discussion",
     actor: "required",
+    icon: "discussion",
+    toastAction: "Read the Answer",
     data: replyPayload.strict(),
   },
   "new-reply": {
@@ -107,6 +128,8 @@ export const notificationCatalogue = {
     recipientRole: "student",
     tab: "discussion",
     actor: "required",
+    icon: "discussion",
+    toastAction: "View thread",
     data: replyPayload.strict(),
   },
   "new-material": {
@@ -115,6 +138,7 @@ export const notificationCatalogue = {
     recipientRole: "student",
     tab: "courses-and-refunds",
     actor: "required",
+    icon: "course",
     data: newMaterialPayload,
   },
   "new-question": {
@@ -123,6 +147,8 @@ export const notificationCatalogue = {
     recipientRole: "instructor",
     tab: "questions-and-replies",
     actor: "required",
+    icon: "discussion",
+    toastAction: "Answer",
     data: discussionPayload.strict(),
   },
   // A delay until `due_at`, then the feed. `url` is the course's first lesson,
@@ -134,6 +160,8 @@ export const notificationCatalogue = {
     recipientRole: "student",
     tab: "your-progress",
     actor: "none",
+    icon: "progress",
+    mutableForCourse: true,
     data: progressPayload
       .extend({ due_at: z.string().datetime() })
       .strict()
@@ -156,6 +184,8 @@ export const notificationCatalogue = {
     recipientRole: "student",
     tab: "your-progress",
     actor: "none",
+    icon: "progress",
+    mutableForCourse: true,
     data: progressPayload
       .extend({
         first_due_at: z.string().datetime().nullable(),
@@ -189,6 +219,8 @@ export const notificationCatalogue = {
     recipientRole: "student",
     tab: "your-progress",
     actor: "none",
+    icon: "progress",
+    mutableForCourse: true,
     data: progressPayload.strict(),
   },
   // `url` is the course page with the rating open (`#rate`), and
@@ -199,6 +231,7 @@ export const notificationCatalogue = {
     recipientRole: "student",
     tab: "your-progress",
     actor: "none",
+    icon: "completed",
     data: progressPayload.strict(),
   },
   "instructor-new-reply": {
@@ -207,6 +240,8 @@ export const notificationCatalogue = {
     recipientRole: "instructor",
     tab: "questions-and-replies",
     actor: "required",
+    icon: "discussion",
+    toastAction: "View thread",
     data: replyPayload.strict(),
   },
   "refund-request-decided": {
@@ -217,6 +252,7 @@ export const notificationCatalogue = {
     // From Cadence, not a person: the buyer isn't told which Platform Admin
     // decided.
     actor: "none",
+    icon: "refund",
     overridesPreferences: true,
     data: basePayload
       .extend({
@@ -234,6 +270,7 @@ export const notificationCatalogue = {
     recipientRole: "instructor",
     tab: "course-activity",
     actor: "none",
+    icon: "course-activity",
     data: basePayload
       .extend({
         since: z.string().datetime(),
@@ -255,6 +292,16 @@ export type TriggerData<K extends WorkflowKey> = z.infer<
 
 export function isWorkflowKey(key: string): key is WorkflowKey {
   return Object.hasOwn(notificationCatalogue, key);
+}
+
+/** A workflow key's catalogue entry, or null for a key Cadence doesn't know. */
+export function notificationType(key: string): NotificationType | null {
+  return isWorkflowKey(key) ? notificationCatalogue[key] : null;
+}
+
+/** Whether a row of this type offers "Mute this course". */
+export function canMuteForCourse(key: string): boolean {
+  return notificationType(key)?.mutableForCourse === true;
 }
 
 // ─── Inbox tabs ───

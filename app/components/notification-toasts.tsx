@@ -1,18 +1,19 @@
 import { useEffect, useRef } from "react";
 import { useNavigate, type NavigateFunction } from "react-router";
 import { toast } from "sonner";
-import { MessageSquare, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   actionUrl,
   courseTitle,
   NotificationBody,
   occurredAt,
+  typeIcon,
   useNotificationsState,
   type Feed,
   type FeedEventPayload,
   type FeedItem,
 } from "~/components/notifications";
-import { isWorkflowKey, type WorkflowKey } from "~/lib/notifications/catalogue";
+import { notificationType } from "~/lib/notifications/catalogue";
 
 // ─── Discussion toasts ───
 // Real-time arrivals on the badge feed toast when they are Discussion
@@ -37,13 +38,6 @@ export function shouldToast(item: FeedItem, now: Date): boolean {
   if (item.read_at !== null || item.archived_at !== null) return false;
   return now.getTime() - occurredAt(item).getTime() < TOAST_MAX_AGE_MS;
 }
-
-const ACTION_LABELS: Partial<Record<WorkflowKey, string>> = {
-  "question-answered": "Read the Answer",
-  "new-question": "Answer",
-  "new-reply": "View thread",
-  "instructor-new-reply": "View thread",
-};
 
 export type ToastQueue<T extends { id: string }> = {
   /** Takes an arrival. Returns it if it shows now, or [] if queued or a repeat. */
@@ -94,10 +88,7 @@ export function createToastQueue<T extends { id: string }>(
 
 /** The toast's action, worded for its type. */
 export function toastActionLabel(item: FeedItem): string {
-  return (
-    (isWorkflowKey(item.source.key) && ACTION_LABELS[item.source.key]) ||
-    "View thread"
-  );
+  return notificationType(item.source.key)?.toastAction ?? "View thread";
 }
 
 // ─── The listener ───
@@ -229,12 +220,13 @@ function DiscussionToast({
   onDismiss: () => void;
 }) {
   const course = courseTitle(item);
+  const Icon = typeIcon(item);
 
   return (
     <div className="relative flex w-[var(--width)] items-start gap-3 rounded-lg border bg-popover p-4 pr-9 text-sm text-popover-foreground shadow-lg">
-      {/* The Inbox's Discussion icon. */}
+      {/* The type icon, as the Inbox row shows it. */}
       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <MessageSquare className="size-4" />
+        <Icon className="size-4" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="leading-snug">

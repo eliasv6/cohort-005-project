@@ -12,6 +12,7 @@ import {
   updateNotificationPreferences,
   type FakeKnock,
 } from "./notifications.server";
+import { canMuteForCourse } from "./notifications/catalogue";
 
 // The per-course Motivation mute. A Student mutes progress Notifications for
 // one course from an Inbox row, and unmutes it from the settings card, both
@@ -637,5 +638,26 @@ describe("the preferences routes and course mutes", () => {
 
     expect(response.status).toBe(204);
     expect((await read(base.user.id)).body.courses).toEqual([]);
+  });
+});
+
+describe("which Inbox rows offer Mute this course", () => {
+  it("is Not started, Inactive and halfway only", () => {
+    const offered = [
+      "question-answered",
+      "new-reply",
+      "new-material",
+      "refund-request-decided",
+      "not-started",
+      "inactive",
+      "halfway",
+      "course-completed",
+      "new-question",
+      "instructor-new-reply",
+      "course-activity",
+      "not-a-workflow",
+    ].filter(canMuteForCourse);
+
+    expect(offered).toEqual(["not-started", "inactive", "halfway"]);
   });
 });

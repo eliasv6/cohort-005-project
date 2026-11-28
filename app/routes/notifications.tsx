@@ -12,17 +12,11 @@ import { toast } from "sonner";
 import {
   Bell,
   BellOff,
-  BookOpen,
-  ChartColumn,
   Check,
   CheckCheck,
   EllipsisVertical,
   LogOut,
-  MessageSquare,
-  Receipt,
   Settings,
-  TrendingUp,
-  Trophy,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
@@ -32,6 +26,7 @@ import {
   NotificationBody,
   occurredAt,
   actionUrl,
+  typeIcon,
   useNotificationsState,
   type Feed,
   type FeedEventPayload,
@@ -50,6 +45,7 @@ import { db } from "~/db";
 import { UserRole, users } from "~/db/schema";
 import { eq } from "drizzle-orm";
 import {
+  canMuteForCourse,
   categoriesForTab,
   inboxTabLabels,
   inboxTabsByRole,
@@ -441,28 +437,6 @@ function InboxGroups({ feed, items }: { feed: Feed; items: FeedItem[] }) {
   );
 }
 
-const ICONS_BY_WORKFLOW: Record<string, LucideIcon> = {
-  "refund-request-decided": Receipt,
-  "course-completed": Trophy,
-};
-
-const ICONS_BY_CATEGORY: Record<string, LucideIcon> = {
-  discussion: MessageSquare,
-  motivation: TrendingUp,
-  courses: BookOpen,
-  "course-activity": ChartColumn,
-};
-
-function typeIcon(item: FeedItem): LucideIcon {
-  const byWorkflow = ICONS_BY_WORKFLOW[item.source.key];
-  if (byWorkflow) return byWorkflow;
-  for (const category of item.source.categories) {
-    const byCategory = ICONS_BY_CATEGORY[category];
-    if (byCategory) return byCategory;
-  }
-  return Bell;
-}
-
 /** New material's `data.lessons` titles, in course order (rich mode only). */
 function announcedLessons(item: FeedItem): string[] {
   const lessons: unknown = item.data?.lessons;
@@ -489,11 +463,9 @@ function markRead(feed: Feed, item: FeedItem) {
 // route. The Inbox stays as it is; the course is listed with Unmute on the
 // settings card.
 
-const MUTABLE_PROGRESS_WORKFLOWS = new Set(["not-started", "inactive", "halfway"]);
-
 /** The row's course id, if its type can be muted for one course. */
 function mutableCourseId(item: FeedItem): number | null {
-  if (!MUTABLE_PROGRESS_WORKFLOWS.has(item.source.key)) return null;
+  if (!canMuteForCourse(item.source.key)) return null;
   const raw: unknown = item.data?.course_id;
   const id = typeof raw === "string" ? Number(raw) : NaN;
   return Number.isInteger(id) && id > 0 ? id : null;
