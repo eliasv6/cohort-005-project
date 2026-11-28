@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { data } from "react-router";
 import { coupons, courses, enrollments, purchases } from "~/db/schema";
 import type { Queryable, Tx } from "~/db/types";
 import * as notifications from "~/lib/notifications.server";
@@ -61,7 +62,7 @@ export function makeIndividualPurchase(
 
   return db.transaction((tx) => {
     if (findEnrollment(tx, buyerId, courseId)) {
-      throw new Error("User is already enrolled in this course");
+      throw new Error("This Student already has an Enrollment on this course");
     }
 
     const course = tx
@@ -100,37 +101,38 @@ export type ClaimSeatInput = {
   userCountry: string;
 };
 
-export type ClaimSeatResult =
-  { ok: true; enrollment: Enrollment } | { ok: false; error: string };
-
-/** Claims a Seat through its redeem code and enrolls the Student. */
+/**
+ * Claims a Seat through its redeem code and enrolls the Student. A Seat that
+ * can't be claimed throws a response with the reason: 404 for an unknown
+ * redeem code, 403 from the wrong country, 409 otherwise.
+ */
 export function claimSeat(
   db: Queryable,
   now: Date,
   input: ClaimSeatInput
-): ClaimSeatResult {
+): { enrollment: Enrollment } {
   const { code, userId, userCountry } = input;
 
-  return db.transaction((tx): ClaimSeatResult => {
+  return db.transaction((tx) => {
     const seat = tx.select().from(coupons).where(eq(coupons.code, code)).get();
     if (!seat) {
-      return { ok: false, error: "Coupon not found" };
+      throw data("No Seat has this redeem code.", { status: 404 });
     }
 
     if (seat.redeemedByUserId !== null) {
-      return { ok: false, error: "Coupon has already been redeemed" };
+      throw data("This Seat has already been claimed.", { status: 409 });
     }
 
     const availability = getSeatAvailability(tx, seat);
     if (availability === "on_hold") {
-      return { ok: false, error: SEAT_ON_HOLD };
+      throw data(SEAT_ON_HOLD, { status: 409 });
     }
     if (availability === "refunded") {
-      return { ok: false, error: SEAT_REFUNDED };
+      throw data(SEAT_REFUNDED, { status: 409 });
     }
 
     if (findEnrollment(tx, userId, seat.courseId)) {
-      return { ok: false, error: "You are already enrolled in this course" };
+      throw data("You are already enrolled in this course.", { status: 409 });
     }
 
     const purchase = tx
@@ -140,11 +142,10 @@ export function claimSeat(
       .get();
 
     if (purchase?.country && purchase.country !== userCountry) {
-      return {
-        ok: false,
-        error:
-          "This coupon can only be redeemed from the same country as the purchaser",
-      };
+      throw data(
+        "This Seat can only be claimed from the same country as the purchaser.",
+        { status: 403 }
+      );
     }
 
     tx.update(coupons)
@@ -152,9 +153,6 @@ export function claimSeat(
       .where(eq(coupons.id, seat.id))
       .run();
 
-    return {
-      ok: true,
-      enrollment: createEnrollment(tx, now, userId, seat.courseId),
-    };
+    return { enrollment: createEnrollment(tx, now, userId, seat.courseId) };
   });
 }

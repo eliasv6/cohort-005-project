@@ -869,23 +869,23 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (intent === "announce") {
+    let announcement;
     try {
-      const announcement = sendAnnouncement(db, new Date(), {
+      announcement = sendAnnouncement(db, new Date(), {
         courseId,
         senderId: currentUserId,
         lessonIds: parsed.data.lessonIds,
         note: parsed.data.note ?? null,
       });
-      return {
-        success: true,
-        field: "announcement",
-        recipientCount: announcement.recipientCount,
-      };
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Couldn't send it.";
-      return data({ error: message }, { status: 400 });
+      if (error instanceof Error) throw data(error.message, { status: 400 });
+      throw error;
     }
+    return {
+      success: true,
+      field: "announcement",
+      recipientCount: announcement.recipientCount,
+    };
   }
 
   throw data("Invalid action.", { status: 400 });

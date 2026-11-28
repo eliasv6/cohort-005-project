@@ -164,12 +164,11 @@ describe("arming Not started (type 5)", () => {
     const [intro] = addModule("Basics", ["Intro"]);
     const seat = addSeat();
 
-    const result = claimSeat(db, NOW, {
+    const { enrollment } = claimSeat(db, NOW, {
       code: seat.code,
       userId: base.user.id,
       userCountry: "US",
     });
-    if (!result.ok) throw new Error(result.error);
     await drain();
 
     expect(nudgeTriggers()).toMatchObject([
@@ -178,10 +177,10 @@ describe("arming Not started (type 5)", () => {
         recipients: [student()],
         data: {
           url: `/courses/test-course/lessons/${intro}`,
-          enrollment_id: String(result.enrollment.id),
+          enrollment_id: String(enrollment.id),
           due_at: DUE.toISOString(),
         },
-        cancellationKey: `not-started:${result.enrollment.id}`,
+        cancellationKey: `not-started:${enrollment.id}`,
       },
     ]);
   });

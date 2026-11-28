@@ -1,6 +1,4 @@
-import { Link, useFetcher, redirect } from "react-router";
-import { useEffect } from "react";
-import { toast } from "sonner";
+import { Link, isRouteErrorResponse, useFetcher, redirect } from "react-router";
 import { z } from "zod";
 import type { Route } from "./+types/redeem.$code";
 import { getCurrentUserId } from "~/lib/session";
@@ -126,17 +124,14 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   const userCountry = await resolveCountry(request);
-  const result = claimSeat(db, new Date(), {
+  // A Seat that can't be claimed throws its reason as a response.
+  const { enrollment } = claimSeat(db, new Date(), {
     code,
     userId: currentUserId,
     userCountry: userCountry ?? "",
   });
 
-  if (!result.ok) {
-    return data({ error: result.error }, { status: 400 });
-  }
-
-  const course = getCourseById(result.enrollment.courseId);
+  const course = getCourseById(enrollment.courseId);
   if (!course) {
     throw redirect("/courses");
   }
@@ -144,10 +139,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   throw redirect(`/courses/${course.slug}/welcome`);
 }
 
-export default function Redeem({
-  loaderData,
-  actionData,
-}: Route.ComponentProps) {
+export default function Redeem({ loaderData }: Route.ComponentProps) {
   const {
     course,
     code,
@@ -156,16 +148,9 @@ export default function Redeem({
     countryMismatch,
     unavailableReason,
   } = loaderData;
+  // A refused claim throws its reason, which the ErrorBoundary shows.
   const fetcher = useFetcher();
   const isSubmitting = fetcher.state !== "idle";
-
-  useEffect(() => {
-    const error =
-      fetcher.data?.error ?? (actionData as { error?: string })?.error;
-    if (error) {
-      toast.error(error);
-    }
-  }, [fetcher.data, actionData]);
 
   // Determine which state to show
   const canRedeem =
@@ -264,6 +249,31 @@ export default function Redeem({
               View course details
             </Link>
           </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const message =
+    isRouteErrorResponse(error) && typeof error.data === "string"
+      ? error.data
+      : "Something went wrong while claiming this Seat.";
+
+  return (
+    <div className="mx-auto max-w-2xl p-6 lg:p-8">
+      <Card>
+        <CardContent className="p-8 text-center">
+          <div className="flex items-center justify-center gap-2 text-destructive">
+            <AlertCircle className="size-5" />
+            <span className="font-medium">{message}</span>
+          </div>
+          <Link to="/courses">
+            <Button className="mt-6" variant="outline">
+              Browse courses
+            </Button>
+          </Link>
         </CardContent>
       </Card>
     </div>

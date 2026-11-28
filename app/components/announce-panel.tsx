@@ -50,10 +50,9 @@ export function AnnouncePanel({ form }: { form: AnnounceForm }) {
   const sending = fetcher.state !== "idle";
 
   useEffect(() => {
+    // A refused Announcement throws, and the editor's ErrorBoundary shows why.
     if (fetcher.state !== "idle" || !fetcher.data) return;
-    if (fetcher.data.error) {
-      toast.error(fetcher.data.error);
-    } else if (fetcher.data.field === "announcement") {
+    if (fetcher.data.field === "announcement") {
       toast.success(
         `Announcement sent to ${students(fetcher.data.recipientCount)}.`
       );
