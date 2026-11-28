@@ -1,0 +1,52 @@
+import { db } from "~/db";
+import { loadKnockConfig } from "./notifications/config.server";
+import { createFakeKnock } from "./notifications/fake-knock.server";
+import { startDrainer } from "./notifications/outbox.server";
+import { knockTransport } from "./notifications/transport.server";
+
+// ─── Notifications ───
+// The only code that creates Notifications or talks to Knock (ADR 0013).
+// Server functions call an event function inside their transaction, with
+// their clock. The event function writes outbox rows, and the drainer sends
+// them to Knock after commit.
+
+// Event functions, one per Cadence action.
+export { questionPosted } from "./notifications/discussion.server";
+
+// The catalogue: Cadence's contract with Knock.
+export {
+  notificationCatalogue,
+  type InboxTab,
+  type NotificationCategory,
+  type TriggerData,
+  type WorkflowKey,
+} from "./notifications/catalogue";
+
+// Delivery, and the seams tests use.
+export { drainOutbox, type DrainResult } from "./notifications/outbox.server";
+export {
+  createFakeKnock,
+  type FakeKnock,
+} from "./notifications/fake-knock.server";
+export {
+  KnockApiError,
+  type KnockTransport,
+  type TriggerRequest,
+} from "./notifications/transport.server";
+export {
+  loadKnockConfig,
+  type KnockConfig,
+} from "./notifications/config.server";
+
+/**
+ * Starts the drainer on the app database: the real Knock client with keys,
+ * the in-memory fake without. Called once at server start; later calls do
+ * nothing.
+ */
+export function startNotifications() {
+  const config = loadKnockConfig();
+  startDrainer({
+    db,
+    transport: config ? knockTransport(config) : createFakeKnock(),
+  });
+}

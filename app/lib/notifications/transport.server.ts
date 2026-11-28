@@ -1,0 +1,103 @@
+import Knock, { APIError } from "@knocklabs/node";
+import type { WorkflowKey } from "./catalogue";
+import type { KnockConfig } from "./config.server";
+
+// ─── The Knock transport ───
+// The notifications module's only outbound dependency. Two implementations:
+// `knockTransport` (the real API) and the strict in-memory fake in
+// fake-knock.server.ts. The drainer is the only caller.
+//
+// Each Knock operation the spec needs becomes one method here, added by the
+// ticket that first needs it: trigger (now), then cancel, bulk archive, list
+// Unread messages, archive by message ids, bulk read, and get/set preferences.
+// Add the method to the interface, to `knockTransport` and to the fake.
+
+/** A recipient or actor, identified inline on the call. */
+export type KnockUser = { id: string; name: string; email?: string };
+
+export type TriggerRequest = {
+  workflow: WorkflowKey;
+  recipients: KnockUser[];
+  actor: KnockUser | null;
+  data: Record<string, unknown>;
+  cancellationKey: string | null;
+  /** `outbox-<rowId>`, so a resend within 24 h is replayed, not duplicated. */
+  idempotencyKey: string;
+};
+
+export type TriggerResult = { workflowRunId: string };
+
+export interface KnockTransport {
+  trigger(request: TriggerRequest): Promise<TriggerResult>;
+}
+
+/**
+ * A failed Knock call. `status` is undefined for a network failure or timeout.
+ * `code` is Knock's error code (branch on it, never on the message).
+ */
+export class KnockApiError extends Error {
+  readonly status: number | undefined;
+  readonly code: string | undefined;
+  readonly retryAfterMs: number | undefined;
+
+  constructor(
+    message: string,
+    options: { status?: number; code?: string; retryAfterMs?: number } = {}
+  ) {
+    super(message);
+    this.name = "KnockApiError";
+    this.status = options.status;
+    this.code = options.code;
+    this.retryAfterMs = options.retryAfterMs;
+  }
+}
+
+function retryAfterMs(headers: Headers | undefined): number | undefined {
+  const value = headers?.get("retry-after");
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return seconds * 1000;
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+function errorCode(body: unknown): string | undefined {
+  if (typeof body === "object" && body !== null && "code" in body) {
+    return typeof body.code === "string" ? body.code : undefined;
+  }
+  return undefined;
+}
+
+function toKnockApiError(error: unknown): unknown {
+  if (!(error instanceof APIError)) return error;
+  return new KnockApiError(error.message, {
+    status: error.status,
+    code: errorCode(error.error),
+    retryAfterMs: retryAfterMs(error.headers),
+  });
+}
+
+export function knockTransport(config: KnockConfig): KnockTransport {
+  // The outbox does its own retrying, so the SDK must not retry as well.
+  const knock = new Knock({ apiKey: config.secretKey, maxRetries: 0 });
+
+  return {
+    async trigger(request) {
+      try {
+        const response = await knock.workflows.trigger(
+          request.workflow,
+          {
+            recipients: request.recipients,
+            actor: request.actor,
+            data: request.data,
+            cancellation_key: request.cancellationKey,
+          },
+          { idempotencyKey: request.idempotencyKey }
+        );
+        return { workflowRunId: response.workflow_run_id };
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+  };
+}

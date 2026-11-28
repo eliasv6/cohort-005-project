@@ -1,0 +1,75 @@
+import { z } from "zod";
+
+// ─── The Notification catalogue ───
+// Cadence's contract with Knock: one entry per Notification type, keyed by its
+// Knock workflow key. Each entry's `data` schema is what that workflow's
+// templates read (see scripts/setup-knock-workflows.sh), and the strict Knock
+// fake rejects any trigger whose `data` fails it. No server imports here, so
+// the Inbox can read the tabs and categories too.
+//
+// To add a type: add an entry below. Build its `data` from `basePayload` (and
+// `discussionPayload` for Discussion types), then `.strict()` it.
+
+export type NotificationCategory =
+  "discussion" | "motivation" | "courses" | "course-activity";
+
+export type NotificationRecipientRole = "student" | "instructor" | "buyer";
+
+export type InboxTab =
+  // Students
+  | "discussion"
+  | "your-progress"
+  | "courses-and-refunds"
+  // Instructors
+  | "questions-and-replies"
+  | "course-activity";
+
+/** Ids travel as strings, the way Knock's trigger-data filters match them. */
+const id = z.string().regex(/^\d+$/, "an id must be a string of digits");
+
+/** Every trigger carries these. `occurred_at` is the outbox row's creation time. */
+const basePayload = z.object({
+  occurred_at: z.string().datetime(),
+  url: z.string().startsWith("/"),
+  course_id: id,
+  course_title: z.string().min(1),
+});
+
+const discussionPayload = basePayload.extend({
+  lesson_id: id,
+  lesson_title: z.string().min(1),
+  question_id: id,
+});
+
+export type NotificationType = {
+  /** The type's number in the spec's catalogue table. */
+  number: number;
+  category: NotificationCategory;
+  recipientRole: NotificationRecipientRole;
+  tab: InboxTab;
+  /** Whether the trigger must carry Knock's `actor` (the acting person). */
+  actor: "required" | "none";
+  data: z.ZodType<Record<string, unknown>>;
+};
+
+export const notificationCatalogue = {
+  "new-question": {
+    number: 10,
+    category: "discussion",
+    recipientRole: "instructor",
+    tab: "questions-and-replies",
+    actor: "required",
+    data: discussionPayload.strict(),
+  },
+} as const satisfies Record<string, NotificationType>;
+
+export type WorkflowKey = keyof typeof notificationCatalogue;
+
+/** The `data` a type's trigger sends to Knock. */
+export type TriggerData<K extends WorkflowKey> = z.infer<
+  (typeof notificationCatalogue)[K]["data"]
+>;
+
+export function isWorkflowKey(key: string): key is WorkflowKey {
+  return Object.hasOwn(notificationCatalogue, key);
+}

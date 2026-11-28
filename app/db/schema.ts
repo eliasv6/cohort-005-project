@@ -374,3 +374,49 @@ export const videoWatchEvents = sqliteTable("video_watch_events", {
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
 });
+
+export enum OutboxOperation {
+  Trigger = "trigger",
+  Cancel = "cancel",
+  Archive = "archive",
+  CourseActivity = "course-activity",
+}
+
+// One row per Knock call, written in the same transaction as the event that
+// causes it and sent after commit by the notifications drainer. Only the
+// notifications module reads or writes it.
+export const notificationOutbox = sqliteTable(
+  "notification_outbox",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    operation: text("operation").notNull().$type<OutboxOperation>(),
+    // The Knock workflow key, for a trigger or a cancel.
+    workflow: text("workflow"),
+    // User ids, at most 1,000. Identified inline (name, email) at send time.
+    recipients: text("recipients", { mode: "json" })
+      .notNull()
+      .$type<number[]>(),
+    // The acting person, sent as Knock's inline `actor`. Null when none.
+    actorId: integer("actor_id"),
+    // The trigger's `data` as snapshotted when the row is written, without
+    // `occurred_at`, which is this row's `createdAt`.
+    data: text("data", { mode: "json" })
+      .notNull()
+      .$type<Record<string, unknown>>(),
+    cancellationKey: text("cancellation_key"),
+    // `enrollment:<id>` or `course-activity:<course>`. Rows without a lane are
+    // independent.
+    lane: text("lane"),
+    createdAt: text("created_at").notNull(),
+    sentAt: text("sent_at"),
+    attempts: integer("attempts").notNull().default(0),
+    // Null means due now.
+    nextAttemptAt: text("next_attempt_at"),
+    lastError: text("last_error"),
+    failedAt: text("failed_at"),
+    archivedMessageId: text("archived_message_id"),
+  },
+  (table) => [
+    index("notification_outbox_unsent_idx").on(table.sentAt, table.failedAt),
+  ]
+);

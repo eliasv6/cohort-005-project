@@ -64,7 +64,10 @@ async function seed() {
   console.log("Seeding database...");
 
   // Drop and recreate tables for a clean seed
+  // notification_outbox gets no rows: seeded content predates launch, and a
+  // seeded row would be sent to Knock on the next server start.
   sqlite.exec(`
+    DROP TABLE IF EXISTS notification_outbox;
     DROP TABLE IF EXISTS comments;
     DROP TABLE IF EXISTS course_ratings;
     DROP TABLE IF EXISTS video_watch_events;

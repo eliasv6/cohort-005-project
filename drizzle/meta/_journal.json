@@ -85,6 +85,13 @@
       "when": 1791274167692,
       "tag": "0011_volatile_sasquatch",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795848269074,
+      "tag": "0012_harsh_romulus",
+      "breakpoints": true
     }
   ]
 }
