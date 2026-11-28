@@ -79,8 +79,9 @@ export function createToastQueue<T extends { id: string }>(
     close(id, stillToasts) {
       if (!shown.delete(id)) return [];
       const next: T[] = [];
-      while (shown.size < limit && waiting.length > 0) {
-        const item = waiting.shift()!;
+      while (shown.size < limit) {
+        const item = waiting.shift();
+        if (item === undefined) break;
         if (!stillToasts(item)) continue;
         shown.add(item.id);
         next.push(item);

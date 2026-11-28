@@ -762,11 +762,13 @@ describe("deleting the lesson a thread is on", () => {
     const question = ask(base.user.id);
     const answer = reply(base.instructor.id, question.id);
     await drainOutbox(db, LATER, knock);
-    const { moduleId } = db
+    const lesson = db
       .select({ moduleId: schema.lessons.moduleId })
       .from(schema.lessons)
       .where(eq(schema.lessons.id, lessonId))
-      .get()!;
+      .get();
+    if (!lesson) throw new Error("lesson missing");
+    const { moduleId } = lesson;
 
     deleteModule(db, LATER, { moduleId });
     await drainOutbox(db, HELD, knock);
