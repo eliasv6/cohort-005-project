@@ -5,12 +5,13 @@ import type { KnockConfig } from "./config.server";
 // ─── The Knock transport ───
 // The notifications module's only outbound dependency. Two implementations:
 // `knockTransport` (the real API) and the strict in-memory fake in
-// fake-knock.server.ts. The drainer is the only caller.
+// fake-knock.server.ts. The drainer sends the outbox rows; the route-facing
+// functions (Mark all read, preferences) call Knock directly.
 //
 // Each Knock operation the spec needs becomes one method here, added by the
-// ticket that first needs it: trigger, cancel, bulk archive of Unread, list
-// Unread messages and archive by message ids (now), then bulk read and get/set
-// preferences.
+// ticket that first needs it: trigger, cancel, bulk archive of Unread, bulk
+// read, category preferences, identify, list Unread messages and archive by
+// message ids.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
 /** A recipient or actor, identified inline on the call. */
@@ -48,6 +49,20 @@ export type BulkArchiveRequest = {
 };
 
 /**
+ * Marks one recipient's **Unread** feed messages read (and seen, since a read
+ * Notification is always seen), from some workflows or (null) from all, that
+ * Knock inserted before `olderThan`. Mark all read sends this. Knock runs it
+ * asynchronously.
+ */
+export type BulkReadRequest = {
+  recipientId: string;
+  /** Workflow keys; null covers every workflow. Must not be empty. */
+  workflows: WorkflowKey[] | null;
+  /** Exclusive, and Knock compares whole seconds: always a whole second. */
+  olderThan: string;
+};
+
+/**
  * One recipient's **Unread** feed messages from one workflow whose trigger
  * data matches every pair in `triggerData`.
  */
@@ -63,6 +78,17 @@ export type ArchiveMessagesRequest = {
   messageIds: string[];
 };
 
+/** One category's setting: plain on/off, or per channel type (`in_app_feed`, later `email`). */
+export type KnockCategorySetting = NonNullable<
+  Knock.UserSetPreferencesParams["categories"]
+>[string];
+
+/** The `categories` of a user's `default` preference set, keyed by category. */
+export type KnockCategoryPreferences = Record<string, KnockCategorySetting>;
+
+/** The preference set Cadence reads and writes. Per-tenant sets are unused. */
+const PREFERENCE_SET = "default";
+
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
   /**
@@ -73,6 +99,26 @@ export interface KnockTransport {
   cancel(request: CancelRequest): Promise<void>;
   /** Archives Unread messages by workflow and trigger data. */
   bulkArchive(request: BulkArchiveRequest): Promise<void>;
+  /** Mark all read: one recipient's Unread messages, up to a cutoff. */
+  bulkRead(request: BulkReadRequest): Promise<void>;
+  /**
+   * The categories of the user's `default` preference set (`{}` when none are
+   * set), or null when Knock has never identified the user.
+   */
+  getCategoryPreferences(userId: string): Promise<KnockCategoryPreferences | null>;
+  /**
+   * Replaces the `categories` of the user's `default` set with `categories`,
+   * keeping the set's other keys, and returns the categories Knock stored.
+   * Send every category, not only the changed one: Knock doesn't document
+   * whether `merge` reaches inside `categories`, so a partial object could
+   * wipe the categories it leaves out.
+   */
+  setCategoryPreferences(
+    userId: string,
+    categories: KnockCategoryPreferences
+  ): Promise<KnockCategoryPreferences>;
+  /** Creates or updates the user in Knock, as an inline identify on a trigger does. */
+  identifyUser(user: KnockUser): Promise<void>;
   /** The ids of a recipient's matching Unread messages, newest first. */
   listUnreadMessages(request: ListUnreadMessagesRequest): Promise<string[]>;
   /** Archives these exact messages. */
@@ -174,6 +220,71 @@ export function knockTransport(config: KnockConfig): KnockTransport {
             ...(request.workflow ? { workflows: [request.workflow] } : {}),
           }
         );
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async bulkRead(request) {
+      // An empty list would be no filter: every workflow's messages.
+      if (request.workflows?.length === 0) {
+        throw new Error(
+          "bulkRead needs at least one workflow, or null for all"
+        );
+      }
+      const filters = {
+        recipient_ids: [request.recipientId],
+        older_than: request.olderThan,
+        ...(request.workflows ? { workflows: request.workflows } : {}),
+      };
+      try {
+        // Bulk operations run asynchronously and in no set order, so each
+        // filter must still match after the other has run: seen takes the
+        // Unseen ones, read the Unread ones.
+        await knock.channels.bulk.updateMessageStatus(
+          config.feedChannelId,
+          "seen",
+          { ...filters, engagement_status: "unseen" }
+        );
+        await knock.channels.bulk.updateMessageStatus(
+          config.feedChannelId,
+          "read",
+          { ...filters, engagement_status: "unread" }
+        );
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async getCategoryPreferences(userId) {
+      try {
+        const set = await knock.users.getPreferences(userId, PREFERENCE_SET);
+        return set.categories ?? {};
+      } catch (error) {
+        if (error instanceof APIError && error.status === 404) return null;
+        throw toKnockApiError(error);
+      }
+    },
+
+    async setCategoryPreferences(userId, categories) {
+      try {
+        const set = await knock.users.setPreferences(userId, PREFERENCE_SET, {
+          // The default, "replace", would wipe the set's other keys.
+          __persistence_strategy__: "merge",
+          categories,
+        });
+        return set.categories ?? {};
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async identifyUser(user) {
+      try {
+        await knock.users.update(user.id, {
+          name: user.name,
+          ...(user.email ? { email: user.email } : {}),
+        });
       } catch (error) {
         throw toKnockApiError(error);
       }

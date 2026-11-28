@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
+import { NotificationPreferencesCard } from "~/components/notification-preferences-card";
 import { UserRole, RefundStatus, users } from "~/db/schema";
 import { AlertTriangle } from "lucide-react";
 import { data, isRouteErrorResponse, Link } from "react-router";
@@ -234,6 +235,14 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {/* Platform Admin Notifications are out of scope, so no card for them. */}
+      {user.role !== UserRole.Admin && (
+        <NotificationPreferencesCard
+          key={user.id}
+          role={user.role === UserRole.Instructor ? "instructor" : "student"}
+        />
       )}
     </div>
   );

@@ -2,7 +2,10 @@ import { db } from "~/db";
 import { loadKnockConfig } from "./notifications/config.server";
 import { createFakeKnock } from "./notifications/fake-knock.server";
 import { startDrainer } from "./notifications/outbox.server";
-import { knockTransport } from "./notifications/transport.server";
+import {
+  knockTransport,
+  type KnockTransport,
+} from "./notifications/transport.server";
 
 // ─── Notifications ───
 // The only code that creates Notifications or talks to Knock (ADR 0013).
@@ -37,6 +40,7 @@ export {
 // The catalogue: Cadence's contract with Knock.
 export {
   notificationCatalogue,
+  type InboxFilter,
   type InboxTab,
   type NotificationCategory,
   type TriggerData,
@@ -48,6 +52,11 @@ export {
   signFeedToken,
   type FeedToken,
 } from "./notifications/feed-token.server";
+export {
+  getNotificationPreferences,
+  updateNotificationPreferences,
+} from "./notifications/preferences.server";
+export { markTabRead } from "./notifications/read-all.server";
 
 // The Platform Admin outbox page (/admin/notifications) and its nav count.
 export {
@@ -70,6 +79,8 @@ export {
   type CancelRequest,
   type ArchiveMessagesRequest,
   type BulkArchiveRequest,
+  type BulkReadRequest,
+  type KnockCategoryPreferences,
   type KnockTransport,
   type ListUnreadMessagesRequest,
   type TriggerRequest,
@@ -78,6 +89,15 @@ export {
   loadKnockConfig,
   type KnockConfig,
 } from "./notifications/config.server";
+
+/**
+ * The real Knock client for a route-facing function, or null without keys
+ * (the client-facing routes then return 204, never the fake).
+ */
+export function configuredTransport(): KnockTransport | null {
+  const config = loadKnockConfig();
+  return config ? knockTransport(config) : null;
+}
 
 /**
  * Starts the drainer on the app database: the real Knock client with keys,
