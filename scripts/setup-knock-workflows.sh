@@ -435,11 +435,13 @@ sample_course_activity() { cat <<'EOF'
 EOF
 }
 
-# workflow KEY NAME CATEGORY FOR SHAPE WORDING LINK: one stage that walks one
-# workflow from the setup table. SHAPE is feed, override, not-started or inactive.
+# workflow KEY NAME CATEGORY FOR SHAPE WORDING LINK EXAMPLE: one stage that
+# walks one workflow from the setup table. SHAPE is feed, override, not-started
+# or inactive. WORDING uses <placeholders>; EXAMPLE is how the preview reads
+# with the sample trigger data.
 workflow() {
   WF_KEY="$1"; WF_NAME="$2"; WF_CATEGORY="$3"; WF_FOR="$4"; WF_SHAPE="$5"
-  WF_WORDING="$6"; WF_LINK="$7"
+  WF_WORDING="$6"; WF_LINK="$7"; WF_EXAMPLE="$8"
   local fn="${WF_KEY//-/_}"
   case "$WF_SHAPE" in
     feed)        WF_STEPS="API trigger → In-app feed" ;;
@@ -540,7 +542,7 @@ workflow() {
       question-answered|new-reply|instructor-new-reply) note "Set the actor to any user, e.g. one named Ana." ;;
       new-question) note "Set the actor to any user, e.g. one named Cara." ;;
     esac
-    note "Expect: $WF_WORDING"
+    note "With this sample data, expect: $WF_EXAMPLE"
     note "The test runner sends a real message to the recipient you pick. Pick yourself."
     pause "Press Enter when the preview reads right."
   fi
@@ -594,60 +596,73 @@ step "Switch to the ${BOLD}Development${RESET} environment, and check the label 
 pause "Press Enter once you're in Development."
 
 # ── 2–12: one stage per workflow, in setup-table order ────────────────────
+# Each call passes the wording with <placeholders> for what each trigger fills
+# in, then the link, then how the preview reads with this workflow's sample data.
 workflow question-answered "Question answered" discussion \
   "Student · Discussion tab" feed \
-  '"**Ana** answered your question on *Joins 101*"' \
-  "that Question on the lesson page"
+  '"**<who answered>** answered your question on *<lesson>*"' \
+  "that Question on the lesson page" \
+  '"**Ana** answered your question on *Joins 101*"'
 
 workflow new-reply "New reply" discussion \
   "Student · Discussion tab" feed \
-  '"**Ben** replied to a question on *Joins 101*"' \
-  "that Question on the lesson page"
+  '"**<who replied>** replied to a question on *<lesson>*"' \
+  "that Question on the lesson page" \
+  '"**Ben** replied to a question on *Joins 101*"'
 
 workflow new-material "New material" courses \
   "Student · Courses & Refunds tab" feed \
-  '"**New in *SQL Basics***: *Joins 101* and 2 more lessons", plus the note' \
-  "first announced lesson in course order"
+  '"**New in *<course>***: *<first announced lesson>* and <N> more lessons", plus the note when there is one' \
+  "first announced lesson in course order" \
+  '"**New in *SQL Basics***: *Joins 101* and 2 more lessons", plus the note'
 
 workflow refund-request-decided "Refund request decided" courses \
   "buyer · Courses & Refunds tab" override \
-  '"Your refund request for *SQL Basics* was approved / declined"' \
-  "approved → dashboard (Team Licence: Team page); declined → course page"
+  '"Your refund request for *<course>* was <approved | declined>"' \
+  "approved → dashboard (Team Licence: Team page); declined → course page" \
+  '"Your refund request for *SQL Basics* was approved"'
 
 workflow not-started "Not started" motivation \
   "Student · Your progress tab" not-started \
-  '"You'\''re enrolled in *SQL Basics*. Start with *Intro*"' \
-  "first lesson"
+  '"You'\''re enrolled in *<course>*. Start with *<first lesson>*"' \
+  "first lesson" \
+  '"You'\''re enrolled in *SQL Basics*. Start with *Intro*"'
 
 workflow inactive "Inactive" motivation \
   "Student · Your progress tab" inactive \
-  '"Pick up where you left off in *SQL Basics*: *Joins 101*"' \
-  "next incomplete lesson"
+  '"Pick up where you left off in *<course>*: *<next incomplete lesson>*"' \
+  "next incomplete lesson" \
+  '"Pick up where you left off in *SQL Basics*: *Joins 101*"'
 
 workflow halfway "Halfway" motivation \
   "Student · Your progress tab" feed \
-  '"You'\''re halfway through *SQL Basics*"' \
-  "next incomplete lesson"
+  '"You'\''re halfway through *<course>*"' \
+  "next incomplete lesson" \
+  '"You'\''re halfway through *SQL Basics*"'
 
 workflow course-completed "Course completed" motivation \
   "Student · Your progress tab" feed \
-  '"You completed *SQL Basics*! How was it?"' \
-  "course page, with rating open"
+  '"You completed *<course>*! How was it?"' \
+  "course page, with rating open" \
+  '"You completed *SQL Basics*! How was it?"'
 
 workflow new-question "New question" discussion \
   "Instructor · Questions & Replies tab" feed \
-  '"**Cara** asked a question on *Joins 101*"' \
-  "Instructor Questions queue"
+  '"**<who asked>** asked a question on *<lesson>*"' \
+  "Instructor Questions queue" \
+  '"**Cara** asked a question on *Joins 101*"'
 
 workflow instructor-new-reply "Instructor new reply" discussion \
   "Instructor · Questions & Replies tab" feed \
-  '"**Cara** replied in a thread on *Joins 101*"' \
-  "that Question on the lesson page"
+  '"**<who replied>** replied in a thread on *<lesson>*"' \
+  "that Question on the lesson page" \
+  '"**Cara** replied in a thread on *Joins 101*"'
 
 workflow course-activity "Course activity" course-activity \
   "Instructor · Course Activity tab" feed \
-  '"*SQL Basics* since 20 Nov: 4 new Enrollments, 2 ratings (avg ★4.5), 1 Completed" (zero counts left out)' \
-  "the course's Students page"
+  '"*<course>* since <date>: <N> new Enrollments, <N> ratings (avg ★<average>), <N> Completed" (zero counts left out)' \
+  "the course's Students page" \
+  '"*SQL Basics* since 20 Nov: 4 new Enrollments, 2 ratings (avg ★4.5), 1 Completed"'
 
 # ── 13 ────────────────────────────────────────────────────────────────────
 stage "Check every workflow"
