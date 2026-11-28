@@ -60,6 +60,11 @@ export type NotificationType = {
   tab: InboxTab;
   /** Whether the trigger must carry Knock's `actor` (the acting person). */
   actor: "required" | "none";
+  /**
+   * The Knock workflow has "Override recipient preferences" on (set in the
+   * dashboard), so a category Mute never hides it.
+   */
+  overridesPreferences?: true;
   data: z.ZodType<Record<string, unknown>>;
 };
 
@@ -167,9 +172,9 @@ export const notificationCatalogue = {
     recipientRole: "buyer",
     tab: "courses-and-refunds",
     // From Cadence, not a person: the buyer isn't told which Platform Admin
-    // decided. The Knock workflow overrides recipient preferences, so a
-    // category Mute never hides it.
+    // decided.
     actor: "none",
+    overridesPreferences: true,
     data: basePayload
       .extend({
         decision: z.enum(["approved", "declined"]),
@@ -188,4 +193,67 @@ export type TriggerData<K extends WorkflowKey> = z.infer<
 
 export function isWorkflowKey(key: string): key is WorkflowKey {
   return Object.hasOwn(notificationCatalogue, key);
+}
+
+// ─── Inbox tabs ───
+// Each role's tabs: All, Unread, then one tab per Inbox-tab value. A type tab
+// holds the catalogue entries whose `tab` names it, so a tab whose types
+// haven't shipped yet still shows, and is empty.
+
+/** One tab of the Inbox: All, Unread, or a type tab. */
+export type InboxFilter = "all" | "unread" | InboxTab;
+
+export const inboxFilters = [
+  "all",
+  "unread",
+  "discussion",
+  "your-progress",
+  "courses-and-refunds",
+  "questions-and-replies",
+  "course-activity",
+] as const satisfies readonly InboxFilter[];
+
+export const inboxTabLabels: Record<InboxFilter, string> = {
+  all: "All",
+  unread: "Unread",
+  discussion: "Discussion",
+  "your-progress": "Your progress",
+  "courses-and-refunds": "Courses & Refunds",
+  "questions-and-replies": "Questions & Replies",
+  "course-activity": "Course Activity",
+};
+
+export const inboxTabsByRole: Record<"student" | "instructor", InboxFilter[]> =
+  {
+    student: [
+      "all",
+      "unread",
+      "discussion",
+      "your-progress",
+      "courses-and-refunds",
+    ],
+    instructor: ["all", "unread", "questions-and-replies", "course-activity"],
+  };
+
+function typesInTab(tab: InboxTab): [WorkflowKey, NotificationType][] {
+  return Object.entries(notificationCatalogue).flatMap(([key, type]) =>
+    isWorkflowKey(key) && type.tab === tab ? [[key, type]] : []
+  );
+}
+
+/**
+ * The workflow keys a tab covers. Mark all read filters by these. All and
+ * Unread cover every workflow (null); an unshipped tab covers none.
+ */
+export function workflowsForTab(tab: InboxFilter): WorkflowKey[] | null {
+  if (tab === "all" || tab === "unread") return null;
+  return typesInTab(tab).map(([key]) => key);
+}
+
+/**
+ * The categories a type tab's feed query filters by (Knock feeds filter by
+ * category, not by a list of workflows). Empty for an unshipped tab.
+ */
+export function categoriesForTab(tab: InboxTab): NotificationCategory[] {
+  return [...new Set(typesInTab(tab).map(([, type]) => type.category))];
 }

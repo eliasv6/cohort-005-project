@@ -1,13 +1,21 @@
 import { useEffect, useState } from "react";
-import { data, isRouteErrorResponse, Link, useNavigate } from "react-router";
+import {
+  data,
+  isRouteErrorResponse,
+  Link,
+  useNavigate,
+  useSearchParams,
+} from "react-router";
 import { useNotifications, useNotificationStore } from "@knocklabs/react";
 import { NetworkStatus, type FeedClientOptions } from "@knocklabs/client";
+import { toast } from "sonner";
 import {
   Bell,
   BellOff,
   BookOpen,
   ChartColumn,
   Check,
+  CheckCheck,
   LogOut,
   MessageSquare,
   Receipt,
@@ -30,9 +38,16 @@ import {
 } from "~/components/notifications";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { db } from "~/db";
 import { UserRole, users } from "~/db/schema";
 import { eq } from "drizzle-orm";
+import {
+  categoriesForTab,
+  inboxTabLabels,
+  inboxTabsByRole,
+  type InboxFilter,
+} from "~/lib/notifications/catalogue";
 import { getCurrentUserId } from "~/lib/session";
 import { cn, formatRelativeTime } from "~/lib/utils";
 
@@ -69,6 +84,25 @@ export async function loader({ request }: Route.LoaderArgs) {
 // Rich mode keeps arrays in `data`, so a New material row can list every
 // announced lesson (compact mode drops `data.lessons`).
 const INBOX_FEED_OPTIONS: FeedClientOptions = { page_size: 50, mode: "rich" };
+
+/**
+ * A tab's own feed query, so its `unread_count` is the tab's. Feeds filter by
+ * category; Mark all read filters by the tab's workflow keys (the catalogue
+ * keeps the two in step). Null for a tab whose types haven't shipped.
+ */
+function feedOptionsForTab(tab: InboxFilter): FeedClientOptions | null {
+  if (tab === "all") return INBOX_FEED_OPTIONS;
+  if (tab === "unread") return { ...INBOX_FEED_OPTIONS, status: "unread" };
+  const categories = categoriesForTab(tab);
+  if (categories.length === 0) return null;
+  return { ...INBOX_FEED_OPTIONS, workflow_categories: categories };
+}
+
+function tabsForRole(role: UserRole): InboxFilter[] {
+  return inboxTabsByRole[
+    role === UserRole.Instructor ? "instructor" : "student"
+  ];
+}
 
 export default function NotificationsPage({
   loaderData,
@@ -137,12 +171,72 @@ function Inbox({
   renewals,
   role,
 }: Omit<ReadyState, "status" | "arrivals"> & { role: UserRole }) {
-  const feed = useNotifications(knock, feedChannelId, INBOX_FEED_OPTIONS);
-  const { items, networkStatus, pageInfo } = useNotificationStore(feed);
-  const [loadedFeed, setLoadedFeed] = useState<Feed | null>(null);
-  const loaded = loadedFeed === feed;
+  const tabs = tabsForRole(role);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get("tab");
+  const tab = tabs.find((t) => t === requested) ?? "all";
 
   useMarkSeenWhileOpen(badgeFeed, badgeLoaded);
+
+  function selectTab(value: string) {
+    setSearchParams(
+      (params) => {
+        if (value === "all") params.delete("tab");
+        else params.set("tab", value);
+        return params;
+      },
+      { replace: true, preventScrollReset: true }
+    );
+  }
+
+  const options = feedOptionsForTab(tab);
+  return (
+    <Tabs value={tab} onValueChange={selectTab} className="gap-4">
+      <TabsList className="w-full justify-start overflow-x-auto">
+        {tabs.map((t) => (
+          <TabsTrigger key={t} value={t}>
+            {inboxTabLabels[t]}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {/* Only the open tab has a feed client; switching builds a fresh one. */}
+      <TabsContent value={tab}>
+        {options ? (
+          <TabFeed
+            key={tab}
+            tab={tab}
+            options={options}
+            knock={knock}
+            feedChannelId={feedChannelId}
+            renewals={renewals}
+            role={role}
+          />
+        ) : (
+          <EmptyInbox role={role} />
+        )}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function TabFeed({
+  tab,
+  options,
+  knock,
+  feedChannelId,
+  renewals,
+  role,
+}: Pick<ReadyState, "knock" | "feedChannelId" | "renewals"> & {
+  tab: InboxFilter;
+  options: FeedClientOptions;
+  role: UserRole;
+}) {
+  const feed = useNotifications(knock, feedChannelId, options);
+  const { items, metadata, networkStatus, pageInfo } =
+    useNotificationStore(feed);
+  const [loadedFeed, setLoadedFeed] = useState<Feed | null>(null);
+  const [marking, setMarking] = useState(false);
+  const loaded = loadedFeed === feed;
 
   useEffect(() => {
     const onReceived = () => setLoadedFeed(feed);
@@ -164,8 +258,27 @@ function Inbox({
     );
   }
 
+  async function onMarkAllRead() {
+    setMarking(true);
+    await markAllRead(feed, tab);
+    setMarking(false);
+  }
+
   return (
     <div className="space-y-6">
+      {metadata.unread_count > 0 && (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={marking}
+            onClick={() => void onMarkAllRead()}
+          >
+            <CheckCheck />
+            Mark all read
+          </Button>
+        </div>
+      )}
       {failed && <InboxError compact onRetry={() => void feed.fetch()} />}
       {items.length === 0 ? (
         <EmptyInbox role={role} />
@@ -188,6 +301,56 @@ function Inbox({
       )}
     </div>
   );
+}
+
+/**
+ * Mark all read for the open tab, on the server: it covers the tab's Unread
+ * Notifications that aren't loaded yet too, up to the newest loaded one (the
+ * server rounds its `inserted_at` up to a whole second). Never the SDK's
+ * markAllAsRead(), whose scope ignores the tab. The Inbox updates at once and
+ * rolls back if the call fails.
+ */
+async function markAllRead(feed: Feed, tab: InboxFilter) {
+  const { items, metadata } = feed.getState();
+  const newest = items.reduce<FeedItem | null>(
+    (latest, item) =>
+      latest === null ||
+      Date.parse(item.inserted_at) > Date.parse(latest.inserted_at)
+        ? item
+        : latest,
+    null
+  );
+  if (!newest) return;
+
+  const ids = items.filter((item) => item.read_at === null).map((i) => i.id);
+  const unreadBefore = metadata.unread_count;
+  const store = feed.store.getState();
+  store.setItemAttrs(ids, { read_at: new Date().toISOString() });
+  store.setMetadata({ ...metadata, unread_count: 0 });
+
+  let ok = false;
+  try {
+    const response = await fetch("/api/notifications/read-all", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tab, before: newest.inserted_at }),
+    });
+    ok = response.ok;
+  } catch {
+    // A network failure rolls back like any other.
+  }
+  if (ok) return;
+
+  // A real-time arrival during the call sets the server's count, which still
+  // includes these, so never go below it.
+  const current = feed.store.getState();
+  current.setItemAttrs(ids, { read_at: null });
+  current.setMetadata({
+    ...current.metadata,
+    unread_count: Math.max(current.metadata.unread_count, unreadBefore),
+  });
+  toast.error("Couldn't mark these read. Try again.");
 }
 
 /**
