@@ -35,6 +35,12 @@ export {
   type WorkflowKey,
 } from "./notifications/catalogue";
 
+// Route-facing functions, resolved for the session user.
+export {
+  signFeedToken,
+  type FeedToken,
+} from "./notifications/feed-token.server";
+
 // Delivery, and the seams tests use.
 export { drainOutbox, type DrainResult } from "./notifications/outbox.server";
 export {
