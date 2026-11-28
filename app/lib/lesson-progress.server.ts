@@ -98,6 +98,7 @@ export function completeLesson(
           .returning()
           .get();
 
+    notifications.activityRecorded(tx, now, input);
     notifications.lessonCompleted(tx, now, input);
     return progress;
   });
@@ -110,17 +111,27 @@ export type WatchEventInput = {
   positionSeconds: number;
 };
 
-/** Records one event from a lesson's video player. */
+/**
+ * Records one event from a lesson's video player. An event past the start of
+ * the video is a Watched second, which counts as activity on the course.
+ */
 export function recordWatchEvent(
   db: Queryable,
   now: Date,
   input: WatchEventInput
 ) {
-  return db.transaction((tx) =>
-    tx
+  return db.transaction((tx) => {
+    const event = tx
       .insert(videoWatchEvents)
       .values({ ...input, createdAt: now.toISOString() })
       .returning()
-      .get()
-  );
+      .get();
+    if (input.positionSeconds > 0) {
+      notifications.activityRecorded(tx, now, {
+        userId: input.userId,
+        lessonId: input.lessonId,
+      });
+    }
+    return event;
+  });
 }

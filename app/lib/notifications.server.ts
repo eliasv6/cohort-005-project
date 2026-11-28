@@ -25,6 +25,10 @@ export {
   newMaterialRecipientIds,
 } from "./notifications/new-material.server";
 export {
+  activityRecorded,
+  enrollmentCreated,
+} from "./notifications/nudges.server";
+export {
   lessonCompleted,
   lessonsDeleted,
 } from "./notifications/progress.server";

@@ -8,6 +8,7 @@ import {
   modules,
 } from "~/db/schema";
 import type { Queryable } from "~/db/types";
+import { armNudges, planNudges } from "./nudges.server";
 import { enqueueTrigger } from "./outbox.server";
 
 // ─── Your progress events ───
@@ -86,6 +87,7 @@ function recheckEnrollment(
   if (enrollment.halfwayAt !== null && !reachedCompleted) return;
 
   const stampedAt = now.toISOString();
+  const armed = planNudges(enrollment, now);
   tx.update(enrollments)
     .set({
       halfwayAt: enrollment.halfwayAt ?? stampedAt,
@@ -93,6 +95,8 @@ function recheckEnrollment(
     })
     .where(eq(enrollments.id, enrollment.id))
     .run();
+  // Completed cancels the time-based nudges.
+  if (reachedCompleted) armNudges(tx, now, enrollment.id, armed);
 
   const common = {
     course_id: String(course.id),
