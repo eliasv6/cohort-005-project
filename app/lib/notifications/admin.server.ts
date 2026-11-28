@@ -3,6 +3,7 @@ import {
   asc,
   count,
   eq,
+  gt,
   isNotNull,
   isNull,
   lte,
@@ -102,13 +103,43 @@ function getUnsentRow(db: Queryable, rowId: number) {
   return row;
 }
 
+/** Whether a row after this one on its lane has already reached Knock. */
+function laterLaneRowSent(
+  db: Queryable,
+  row: { id: number; lane: string | null }
+) {
+  if (row.lane === null) return false;
+  const later = db
+    .select({ id: notificationOutbox.id })
+    .from(notificationOutbox)
+    .where(
+      and(
+        eq(notificationOutbox.lane, row.lane),
+        gt(notificationOutbox.id, row.id),
+        isNotNull(notificationOutbox.sentAt)
+      )
+    )
+    .limit(1)
+    .get();
+  return later !== undefined;
+}
+
 /**
  * Retry: sends the row again from now, with a fresh 7-day budget and the
  * backoff starting over at 30 s.
+ *
+ * Refused once a later row on the row's lane has been sent: sending this one
+ * now would put the lane out of order (a stale nudge trigger after its own
+ * cancel, say). Such a row can only be discarded.
  */
 export function retryOutboxRow(db: Db, now: Date, input: { rowId: number }) {
   db.transaction((tx) => {
-    getUnsentRow(tx, input.rowId);
+    const row = getUnsentRow(tx, input.rowId);
+    if (laterLaneRowSent(tx, row)) {
+      throw new Error(
+        "A later row on its lane has already been sent, so retrying this one would send it out of order. Discard it instead."
+      );
+    }
     tx.update(notificationOutbox)
       .set({
         failedAt: null,

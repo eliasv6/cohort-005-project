@@ -450,6 +450,37 @@ describe("the Platform Admin outbox page", () => {
     expect(countOutboxProblems(db, at(DAY))).toBe(0);
   });
 
+  it("refuses to Retry a failed row once a later row on its lane was sent, so the lane never goes out of order", async () => {
+    knock.failNext("trigger", new KnockApiError("bad", { status: 400 }));
+    trigger(1, { lane: "enrollment:1" });
+    trigger(2, { lane: "enrollment:1" });
+    await drainOutbox(db, NOW, knock);
+    const [failed] = listOutboxProblems(db, at(MINUTE));
+
+    expect(() => retryOutboxRow(db, at(MINUTE), { rowId: failed.id })).toThrow(
+      "A later row on its lane has already been sent"
+    );
+    await drainOutbox(db, at(DAY), knock);
+
+    expect(sentQuestionIds()).toEqual(["2"]);
+    expect(listOutboxProblems(db, at(DAY))).toMatchObject([
+      { id: failed.id, status: "failed" },
+    ]);
+  });
+
+  it("lets a failed row on a lane be retried while nothing after it on the lane was sent", async () => {
+    knock.failNext("trigger", new KnockApiError("bad", { status: 400 }));
+    trigger(1, { lane: "enrollment:1" });
+    trigger(2, { lane: "enrollment:2" });
+    await drainOutbox(db, NOW, knock);
+    const [failed] = listOutboxProblems(db, at(MINUTE));
+
+    retryOutboxRow(db, at(MINUTE), { rowId: failed.id });
+    await drainOutbox(db, at(MINUTE), knock);
+
+    expect(sentQuestionIds()).toEqual(["2", "1"]);
+  });
+
   it("Retry gives the row a fresh 7-day budget, with backoff starting over", async () => {
     failTriggers(175);
     trigger(1);
