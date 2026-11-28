@@ -380,7 +380,7 @@ sample_refund_request_decided() { cat <<'EOF'
   "url": "/dashboard",
   "course_id": "3", "course_title": "SQL Basics",
   "decision": "approved",
-  "purchase_kind": "individual"
+  "purchase_kind": "individual_purchase"
 }
 EOF
 }

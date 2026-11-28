@@ -16,6 +16,7 @@ import {
   LessonProgressStatus,
   RefundStatus,
 } from "~/db/schema";
+import * as notifications from "~/lib/notifications.server";
 import { formatPrice } from "~/lib/utils";
 import {
   REFUND_COMPLETION_LIMIT,
@@ -624,8 +625,9 @@ export function approveRefundRequest(
 
     const { purchase } = found;
     const seats = getSeats(tx, purchase.id);
+    const purchaseKind = kindOf(seats);
 
-    if (kindOf(seats) === "team_licence") {
+    if (purchaseKind === "team_licence") {
       if (seats.some(isClaimed)) {
         return {
           ok: false,
@@ -677,6 +679,11 @@ export function approveRefundRequest(
       .where(eq(refunds.id, refundRequestId))
       .run();
 
+    notifications.refundRequestApproved(tx, now, {
+      refundRequestId,
+      purchaseKind,
+    });
+
     return {
       ok: true,
       email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
@@ -719,6 +726,11 @@ export function declineRefundRequest(
       })
       .where(eq(refunds.id, refundRequestId))
       .run();
+
+    notifications.refundRequestDeclined(tx, now, {
+      refundRequestId,
+      purchaseKind: kindOf(getSeats(tx, found.purchase.id)),
+    });
 
     return {
       ok: true,

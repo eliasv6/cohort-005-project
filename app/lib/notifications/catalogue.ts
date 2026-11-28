@@ -61,6 +61,22 @@ export const notificationCatalogue = {
     actor: "required",
     data: discussionPayload.strict(),
   },
+  "refund-request-decided": {
+    number: 4,
+    category: "courses",
+    recipientRole: "buyer",
+    tab: "courses-and-refunds",
+    // From Cadence, not a person: the buyer isn't told which Platform Admin
+    // decided. The Knock workflow overrides recipient preferences, so a
+    // category Mute never hides it.
+    actor: "none",
+    data: basePayload
+      .extend({
+        decision: z.enum(["approved", "declined"]),
+        purchase_kind: z.enum(["individual_purchase", "team_licence"]),
+      })
+      .strict(),
+  },
 } as const satisfies Record<string, NotificationType>;
 
 export type WorkflowKey = keyof typeof notificationCatalogue;

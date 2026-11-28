@@ -12,6 +12,10 @@ import { knockTransport } from "./notifications/transport.server";
 
 // Event functions, one per Cadence action.
 export { questionPosted } from "./notifications/discussion.server";
+export {
+  refundRequestApproved,
+  refundRequestDeclined,
+} from "./notifications/refunds.server";
 
 // The catalogue: Cadence's contract with Knock.
 export {
