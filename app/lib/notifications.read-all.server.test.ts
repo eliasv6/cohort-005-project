@@ -3,7 +3,14 @@ import {
   createFakeKnock,
   KnockApiError,
   markTabRead,
+  notificationCatalogue,
 } from "./notifications.server";
+import {
+  categoriesForTab,
+  inboxFilters,
+  type InboxTab,
+  workflowsForTab,
+} from "./notifications/catalogue";
 
 // POST /api/notifications/read-all { tab, before }, through the notifications
 // module: what reaches Knock's channel bulk read, for the session user.
@@ -31,14 +38,23 @@ describe("markTabRead: which Notifications a tab covers", () => {
     ]);
   });
 
+  const DISCUSSION = [
+    "instructor-new-reply",
+    "new-question",
+    "new-reply",
+    "question-answered",
+  ];
+
   it.each([
-    ["discussion", ["new-reply", "question-answered"]],
+    ["discussion", DISCUSSION],
     [
       "your-progress",
       ["course-completed", "halfway", "inactive", "not-started"],
     ],
     ["courses-and-refunds", ["new-material", "refund-request-decided"]],
-    ["questions-and-replies", ["instructor-new-reply", "new-question"]],
+    // An Instructor with an Enrollment gets Student Discussion types too, and
+    // the tab's feed (filtered by category) shows them, so it reads them.
+    ["questions-and-replies", DISCUSSION],
     ["course-activity", ["course-activity"]],
   ])("the %s tab sends its own workflows", async (tab, workflows) => {
     const { knock } = await readTab(tab);
@@ -46,6 +62,23 @@ describe("markTabRead: which Notifications a tab covers", () => {
     expect(knock.bulkReads).toHaveLength(1);
     expect([...(knock.bulkReads[0].workflows ?? [])].sort()).toEqual(workflows);
   });
+
+  const typeTabs = inboxFilters.filter(
+    (tab): tab is InboxTab => tab !== "all" && tab !== "unread"
+  );
+
+  it.each(typeTabs)(
+    "the %s tab reads exactly the types its feed shows",
+    (tab) => {
+      const categories: string[] = categoriesForTab(tab);
+      const shownByFeed = Object.entries(notificationCatalogue)
+        .filter(([, type]) => categories.includes(type.category))
+        .map(([key]) => key)
+        .sort();
+
+      expect([...(workflowsForTab(tab) ?? [])].sort()).toEqual(shownByFeed);
+    }
+  );
 
   it.each(["all", "unread"])(
     "the %s tab sends no workflow filter",

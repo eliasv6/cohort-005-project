@@ -252,8 +252,9 @@ export function isWorkflowKey(key: string): key is WorkflowKey {
 
 // ─── Inbox tabs ───
 // Each role's tabs: All, Unread, then one tab per Inbox-tab value. A type tab
-// holds the catalogue entries whose `tab` names it, so a tab whose types
-// haven't shipped yet still shows, and is empty.
+// covers the categories of the catalogue entries whose `tab` names it, and
+// both its feed and Mark all read cover every type in those categories. A tab
+// whose types haven't shipped yet still shows, and is empty.
 
 /** One tab of the Inbox: All, Unread, or a type tab. */
 export type InboxFilter = "all" | "unread" | InboxTab;
@@ -297,18 +298,24 @@ function typesInTab(tab: InboxTab): [WorkflowKey, NotificationType][] {
 }
 
 /**
- * The workflow keys a tab covers. Mark all read filters by these. All and
+ * The categories a type tab covers: those of the types whose `tab` names it.
+ * Its feed query filters by these (Knock feeds filter by category, not by a
+ * list of workflows). Empty for an unshipped tab.
+ */
+export function categoriesForTab(tab: InboxTab): NotificationCategory[] {
+  return [...new Set(typesInTab(tab).map(([, type]) => type.category))];
+}
+
+/**
+ * The workflow keys a tab covers: every type in the tab's categories, so Mark
+ * all read covers exactly what the tab's feed shows (an Instructor with an
+ * Enrollment sees Student Discussion types under Questions & Replies). All and
  * Unread cover every workflow (null); an unshipped tab covers none.
  */
 export function workflowsForTab(tab: InboxFilter): WorkflowKey[] | null {
   if (tab === "all" || tab === "unread") return null;
-  return typesInTab(tab).map(([key]) => key);
-}
-
-/**
- * The categories a type tab's feed query filters by (Knock feeds filter by
- * category, not by a list of workflows). Empty for an unshipped tab.
- */
-export function categoriesForTab(tab: InboxTab): NotificationCategory[] {
-  return [...new Set(typesInTab(tab).map(([, type]) => type.category))];
+  const categories = categoriesForTab(tab);
+  return Object.entries(notificationCatalogue).flatMap(([key, type]) =>
+    isWorkflowKey(key) && categories.includes(type.category) ? [key] : []
+  );
 }
