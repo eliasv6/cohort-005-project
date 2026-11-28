@@ -6,6 +6,7 @@ import {
 import {
   KnockApiError,
   type BulkArchiveRequest,
+  type BulkReadRequest,
   type KnockTransport,
   type TriggerRequest,
 } from "./transport.server";
@@ -20,7 +21,7 @@ import {
 // It also keeps a small feed: each accepted trigger puts one message in each
 // recipient's feed, so tests can check what an archive leaves behind.
 
-export type FakeOperation = "trigger" | "bulkArchive";
+export type FakeOperation = "trigger" | "bulkArchive" | "bulkRead";
 
 /** One recipient's copy of a triggered Notification. */
 export type FakeMessage = {
@@ -39,6 +40,11 @@ export type FakeKnock = KnockTransport & {
   readonly rejected: { request: TriggerRequest; reason: string }[];
   /** Accepted bulk archives of Unread messages, in order. */
   readonly bulkArchives: BulkArchiveRequest[];
+  /**
+   * Accepted bulk reads (Mark all read), in order. Recorded only: the fake's
+   * messages carry no insert time to compare with `olderThan`.
+   */
+  readonly bulkReads: BulkReadRequest[];
   /** A recipient's messages that aren't archived, oldest first. */
   feed(recipientId: string): FakeMessage[];
   /** Marks every message in a recipient's feed read, as the Inbox would. */
@@ -79,10 +85,12 @@ export function createFakeKnock(): FakeKnock {
   const triggers: TriggerRequest[] = [];
   const rejected: FakeKnock["rejected"] = [];
   const bulkArchives: BulkArchiveRequest[] = [];
+  const bulkReads: BulkReadRequest[] = [];
   const messages: FakeMessage[] = [];
   const failures: Record<FakeOperation, KnockApiError[]> = {
     trigger: [],
     bulkArchive: [],
+    bulkRead: [],
   };
   const runsByIdempotencyKey = new Map<string, string>();
   let nextRunId = 1;
@@ -97,6 +105,7 @@ export function createFakeKnock(): FakeKnock {
     triggers,
     rejected,
     bulkArchives,
+    bulkReads,
     feed,
 
     readFeed(recipientId) {
@@ -162,12 +171,38 @@ export function createFakeKnock(): FakeKnock {
         if (
           !message.read &&
           !message.archived &&
-          (request.workflow === null || message.workflow === request.workflow) &&
+          (request.workflow === null ||
+            message.workflow === request.workflow) &&
           filters.every(([key, value]) => message.data[key] === value)
         ) {
           message.archived = true;
         }
       }
+    },
+
+    async bulkRead(request) {
+      const failure = failures.bulkRead.shift();
+      if (failure) throw failure;
+
+      const refuse = (reason: string) =>
+        new KnockApiError(`Fake Knock refused a bulk read: ${reason}`, {
+          status: 422,
+          code: "invalid_params",
+        });
+      if (request.workflows?.length === 0) {
+        throw refuse("an empty workflow list would read every workflow");
+      }
+      const unknown = request.workflows?.find((key) => !isWorkflowKey(key));
+      if (unknown) throw refuse(`no catalogue entry for "${unknown}"`);
+      // Knock compares whole seconds, so a cutoff with a fraction is a bug.
+      const cutoff = Date.parse(request.olderThan);
+      if (Number.isNaN(cutoff) || cutoff % 1000 !== 0) {
+        throw refuse(
+          `older_than must be a whole second, got ${request.olderThan}`
+        );
+      }
+
+      bulkReads.push(request);
     },
   };
 }
