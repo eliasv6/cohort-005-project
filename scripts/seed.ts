@@ -76,8 +76,11 @@ async function seed() {
   // Drop and recreate tables for a clean seed
   // notification_outbox gets no rows: seeded content predates launch, and a
   // seeded row would be sent to Knock on the next server start.
+  // course_activity gets no rows either: the first bump after launch creates
+  // an Instructor's row, so their first Course Activity summary starts at zero.
   sqlite.exec(`
     DROP TABLE IF EXISTS notification_outbox;
+    DROP TABLE IF EXISTS course_activity;
     DROP TABLE IF EXISTS announcement_lessons;
     DROP TABLE IF EXISTS announcements;
     DROP TABLE IF EXISTS comments;

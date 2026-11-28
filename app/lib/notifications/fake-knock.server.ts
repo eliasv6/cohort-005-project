@@ -5,9 +5,11 @@ import {
 } from "./catalogue";
 import {
   KnockApiError,
+  type ArchiveMessagesRequest,
   type BulkArchiveRequest,
   type CancelRequest,
   type KnockTransport,
+  type ListUnreadMessagesRequest,
   type TriggerRequest,
 } from "./transport.server";
 
@@ -21,7 +23,12 @@ import {
 // It also keeps a small feed: each accepted trigger puts one message in each
 // recipient's feed, so tests can check what an archive leaves behind.
 
-export type FakeOperation = "trigger" | "cancel" | "bulkArchive";
+export type FakeOperation =
+  | "trigger"
+  | "cancel"
+  | "bulkArchive"
+  | "listUnreadMessages"
+  | "archiveMessages";
 
 /** One recipient's copy of a triggered Notification. */
 export type FakeMessage = {
@@ -42,6 +49,10 @@ export type FakeKnock = KnockTransport & {
   readonly cancels: CancelRequest[];
   /** Accepted bulk archives of Unread messages, in order. */
   readonly bulkArchives: BulkArchiveRequest[];
+  /** Listings of a recipient's Unread messages, in order. */
+  readonly unreadListings: ListUnreadMessagesRequest[];
+  /** Accepted archives by message id, in order. */
+  readonly messageArchives: ArchiveMessagesRequest[];
   /** A recipient's messages that aren't archived, oldest first. */
   feed(recipientId: string): FakeMessage[];
   /** Marks every message in a recipient's feed read, as the Inbox would. */
@@ -87,11 +98,15 @@ export function createFakeKnock(): FakeKnock {
   const rejected: FakeKnock["rejected"] = [];
   const cancels: CancelRequest[] = [];
   const bulkArchives: BulkArchiveRequest[] = [];
+  const unreadListings: ListUnreadMessagesRequest[] = [];
+  const messageArchives: ArchiveMessagesRequest[] = [];
   const messages: FakeMessage[] = [];
   const failures: Record<FakeOperation, KnockApiError[]> = {
     trigger: [],
     cancel: [],
     bulkArchive: [],
+    listUnreadMessages: [],
+    archiveMessages: [],
   };
   const runsByIdempotencyKey = new Map<string, string>();
   let nextRunId = 1;
@@ -107,6 +122,8 @@ export function createFakeKnock(): FakeKnock {
     rejected,
     cancels,
     bulkArchives,
+    unreadListings,
+    messageArchives,
     feed,
 
     readFeed(recipientId) {
@@ -195,11 +212,48 @@ export function createFakeKnock(): FakeKnock {
         if (
           !message.read &&
           !message.archived &&
-          (request.workflow === null || message.workflow === request.workflow) &&
+          (request.workflow === null ||
+            message.workflow === request.workflow) &&
           filters.every(([key, value]) => message.data[key] === value)
         ) {
           message.archived = true;
         }
+      }
+    },
+
+    async listUnreadMessages(request) {
+      const failure = failures.listUnreadMessages.shift();
+      if (failure) throw failure;
+
+      unreadListings.push(request);
+      const filters = Object.entries(request.triggerData);
+      return messages
+        .filter(
+          (message) =>
+            message.recipientId === request.recipientId &&
+            message.workflow === request.workflow &&
+            !message.read &&
+            !message.archived &&
+            filters.every(([key, value]) => message.data[key] === value)
+        )
+        .map((message) => message.id)
+        .reverse();
+    },
+
+    async archiveMessages(request) {
+      const failure = failures.archiveMessages.shift();
+      if (failure) throw failure;
+
+      if (request.messageIds.length === 0) {
+        throw new KnockApiError(
+          "Fake Knock refused an archive with no message ids",
+          { status: 422, code: "invalid_params" }
+        );
+      }
+      messageArchives.push(request);
+      const ids = new Set(request.messageIds);
+      for (const message of messages) {
+        if (ids.has(message.id)) message.archived = true;
       }
     },
   };

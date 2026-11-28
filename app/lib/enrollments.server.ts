@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { coupons, courses, enrollments, purchases } from "~/db/schema";
 import type { Queryable, Tx } from "~/db/types";
+import * as notifications from "~/lib/notifications.server";
 import { getSeatAvailability } from "~/lib/refunds.server";
 
 // ─── Creating Enrollments ───
@@ -34,11 +35,13 @@ function createEnrollment(
   userId: number,
   courseId: number
 ): Enrollment {
-  return tx
+  const enrollment = tx
     .insert(enrollments)
     .values({ userId, courseId, enrolledAt: now.toISOString() })
     .returning()
     .get();
+  notifications.enrollmentCreated(tx, now, { enrollmentId: enrollment.id });
+  return enrollment;
 }
 
 export type IndividualPurchaseInput = {

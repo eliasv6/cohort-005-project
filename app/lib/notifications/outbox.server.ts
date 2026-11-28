@@ -15,6 +15,11 @@ import { notificationOutbox, OutboxOperation, users } from "~/db/schema";
 import type { Db, Queryable } from "~/db/types";
 import { isWorkflowKey, type TriggerData, type WorkflowKey } from "./catalogue";
 import {
+  courseActivityHeldUntil,
+  isSupersededCourseActivity,
+  sendCourseActivity,
+} from "./course-activity-send.server";
+import {
   KnockApiError,
   type KnockTransport,
   type KnockUser,
@@ -31,6 +36,8 @@ import {
 //   go. Rows with no lane are independent. A failed row is no longer unsent,
 //   so it never blocks its lane.
 // - A cancel waits until at least 10 s after its key's trigger was sent.
+// - A Course Activity send waits 10 s after the previous one on its lane, and
+//   one with a later bump waiting behind it is skipped (merged).
 // - Retryable errors (network, timeout, 5xx, 429) back off 30 s, 1 m, 2 m …
 //   capped at 1 h, and the row gives up 7 days after it was created (or
 //   retried by a Platform Admin). Any other error fails the row at once.
@@ -164,6 +171,31 @@ export function enqueueBulkArchive(
   nudgeDrainer();
 }
 
+/**
+ * Writes a Course Activity send for one Instructor's course in the caller's
+ * transaction, on the course's lane, and nudges the drainer. It carries no
+ * counts: the drainer reads the running totals at send time, so bumps still
+ * waiting merge into one send.
+ */
+export function enqueueCourseActivity(
+  tx: Queryable,
+  now: Date,
+  input: { instructorId: number; courseId: number }
+) {
+  tx.insert(notificationOutbox)
+    .values({
+      operation: OutboxOperation.CourseActivity,
+      workflow: "course-activity",
+      recipients: [input.instructorId],
+      actorId: null,
+      data: { course_id: String(input.courseId) },
+      lane: courseActivityLane(input.courseId),
+      createdAt: now.toISOString(),
+    })
+    .run();
+  nudgeDrainer();
+}
+
 function archiveTriggerData(data: Record<string, unknown>) {
   const filters: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
@@ -200,7 +232,12 @@ function rowWorkflow(row: OutboxRow): WorkflowKey {
   return workflow;
 }
 
-async function send(db: Db, row: OutboxRow, transport: KnockTransport) {
+async function send(
+  db: Db,
+  row: OutboxRow,
+  now: Date,
+  transport: KnockTransport
+) {
   switch (row.operation) {
     case OutboxOperation.Trigger: {
       const workflow = rowWorkflow(row);
@@ -256,7 +293,9 @@ async function send(db: Db, row: OutboxRow, transport: KnockTransport) {
       return;
     }
     case OutboxOperation.CourseActivity:
-      throw new Error(`Outbox operation "${row.operation}" is not built yet`);
+      // Lists Unread, archives them, then triggers: up to three Knock calls.
+      await sendCourseActivity(db, row, now, transport);
+      return;
   }
 }
 
@@ -463,7 +502,17 @@ export async function drainOutbox(
     const row = nextDueRow(db, now);
     if (!row) break;
 
-    const heldUntil = cancelHeldUntil(db, row, now);
+    // A later Course Activity bump on the lane will send the totals.
+    if (isSupersededCourseActivity(db, row)) {
+      db.update(notificationOutbox)
+        .set({ sentAt: now.toISOString(), nextAttemptAt: null })
+        .where(eq(notificationOutbox.id, row.id))
+        .run();
+      continue;
+    }
+
+    const heldUntil =
+      cancelHeldUntil(db, row, now) ?? courseActivityHeldUntil(db, row, now);
     if (heldUntil) {
       db.update(notificationOutbox)
         .set({ nextAttemptAt: heldUntil.toISOString() })
@@ -473,7 +522,7 @@ export async function drainOutbox(
     }
 
     try {
-      await send(db, row, transport);
+      await send(db, row, now, transport);
       db.update(notificationOutbox)
         .set({
           sentAt: now.toISOString(),

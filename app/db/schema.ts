@@ -476,3 +476,41 @@ export const announcementLessons = sqliteTable(
     index("announcement_lessons_lesson_idx").on(table.lessonId),
   ]
 );
+
+// The open Course Activity summary (type 12) of one Instructor's course: what
+// it has collected since `since`. Only the notifications module reads or
+// writes it. A row is created at the first bump after launch, so the first
+// summary starts at zero. Counts only go up: losing an Enrollment never
+// lowers them. Ratings aren't counted here: the drainer derives them at send
+// time from the ratings updated since `since`.
+export const courseActivity = sqliteTable(
+  "course_activity",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    instructorId: integer("instructor_id")
+      .notNull()
+      .references(() => users.id),
+    courseId: integer("course_id")
+      .notNull()
+      .references(() => courses.id),
+    // When the open summary started collecting.
+    since: text("since").notNull(),
+    // Running totals of the open summary, including bumps not sent yet.
+    newEnrollments: integer("new_enrollments").notNull().default(0),
+    completions: integer("completions").notNull().default(0),
+    // What the last summary Knock accepted showed. Once the Instructor has
+    // read it, the drainer subtracts these, so the fresh summary keeps only
+    // the bumps that came after it.
+    sentNewEnrollments: integer("sent_new_enrollments").notNull().default(0),
+    sentCompletions: integer("sent_completions").notNull().default(0),
+    // When the first bump not yet in a sent summary happened, or null if
+    // there is none. A fresh summary's `since` starts here.
+    pendingSince: text("pending_since"),
+  },
+  (table) => [
+    uniqueIndex("course_activity_instructor_course_unique").on(
+      table.instructorId,
+      table.courseId
+    ),
+  ]
+);

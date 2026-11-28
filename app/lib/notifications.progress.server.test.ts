@@ -85,10 +85,13 @@ function getEnrollment(id: number) {
     .get();
 }
 
+/** The Your progress triggers (a Completion also bumps Course Activity). */
 async function sent() {
   await drainOutbox(db, DRAIN, knock);
   expect(knock.rejected).toEqual([]);
-  return knock.triggers;
+  return knock.triggers.filter(
+    ({ workflow }) => workflow === "halfway" || workflow === "course-completed"
+  );
 }
 
 const student = () => ({

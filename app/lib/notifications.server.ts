@@ -17,6 +17,10 @@ export {
   replyPosted,
 } from "./notifications/discussion.server";
 export {
+  enrollmentCreated,
+  ratingSaved,
+} from "./notifications/course-activity.server";
+export {
   announcedLessonDeleted,
   announcementSent,
   newMaterialRecipientIds,
@@ -64,8 +68,10 @@ export {
 export {
   KnockApiError,
   type CancelRequest,
+  type ArchiveMessagesRequest,
   type BulkArchiveRequest,
   type KnockTransport,
+  type ListUnreadMessagesRequest,
   type TriggerRequest,
 } from "./notifications/transport.server";
 export {
