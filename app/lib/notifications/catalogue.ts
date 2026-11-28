@@ -10,8 +10,15 @@ import { z } from "zod";
 // To add a type: add an entry below. Build its `data` from `basePayload` (and
 // `discussionPayload` for Discussion types), then `.strict()` it.
 
-export type NotificationCategory =
-  "discussion" | "motivation" | "courses" | "course-activity";
+/** Knock workflow categories: what Mutes and the Inbox's type tabs work by. */
+export const notificationCategories = [
+  "discussion",
+  "motivation",
+  "courses",
+  "course-activity",
+] as const;
+
+export type NotificationCategory = (typeof notificationCategories)[number];
 
 export type NotificationRecipientRole = "student" | "instructor" | "buyer";
 
