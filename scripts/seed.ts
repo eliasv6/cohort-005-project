@@ -24,6 +24,10 @@ import {
   QuestionType,
   TeamMemberRole,
 } from "../app/db/schema";
+import {
+  stampLastActive,
+  stampProgressSilently,
+} from "../app/lib/notifications/backfill.server";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2875,31 +2879,10 @@ This course is still in draft while the cluster examples are rewritten against t
   // ─── Halfway and Completed ───
   // Stamped silently from the seeded Progress (completions ÷ the course's
   // lessons), so seeded Students don't get halfway or course-completed for a
-  // mark they passed before. Both use the latest completion's time.
+  // mark they passed before. Both use the latest completion's time. The same
+  // stamps are the Motivation backfill's first steps.
 
-  sqlite.exec(`
-    WITH progress AS (
-      SELECT e.id AS enrollment_id,
-        (SELECT count(*) FROM lessons l JOIN modules m ON m.id = l.module_id
-          WHERE m.course_id = e.course_id) AS total,
-        (SELECT count(DISTINCT lp.lesson_id) FROM lesson_progress lp
-          JOIN lessons l ON l.id = lp.lesson_id
-          JOIN modules m ON m.id = l.module_id
-          WHERE m.course_id = e.course_id AND lp.user_id = e.user_id
-            AND lp.status = 'completed') AS done,
-        (SELECT max(lp.completed_at) FROM lesson_progress lp
-          JOIN lessons l ON l.id = lp.lesson_id
-          JOIN modules m ON m.id = l.module_id
-          WHERE m.course_id = e.course_id AND lp.user_id = e.user_id
-            AND lp.status = 'completed') AS latest
-      FROM enrollments e
-    )
-    UPDATE enrollments SET
-      halfway_at = coalesce(halfway_at, completed_at, (SELECT latest FROM progress
-        WHERE enrollment_id = enrollments.id AND total > 0 AND done * 2 >= total)),
-      completed_at = coalesce(completed_at, (SELECT latest FROM progress
-        WHERE enrollment_id = enrollments.id AND total > 0 AND done = total));
-  `);
+  stampProgressSilently(db);
 
   console.log(
     `Stamped ${countRows(schema.enrollments, isNotNull(schema.enrollments.halfwayAt))} halfway and ${countRows(schema.enrollments, isNotNull(schema.enrollments.completedAt))} Completed Enrollments.`
@@ -2908,26 +2891,11 @@ This course is still in draft while the cluster examples are rewritten against t
   // ─── Last active ───
   // The latest seeded activity on the course: a Watched second or a lesson
   // completion. Seeded Enrollments arm no nudges (the Motivation backfill
-  // does that), so this only records who has started. The Inactive columns
-  // keep their defaults (nothing armed, no nudges used).
+  // does that: `npm run db:backfill-motivation`), so this only records who has
+  // started. The Inactive columns keep their defaults (nothing armed, no
+  // nudges used).
 
-  sqlite.exec(`
-    UPDATE enrollments SET last_active_at = (
-      SELECT max(at) FROM (
-        SELECT w.created_at AS at FROM video_watch_events w
-          JOIN lessons l ON l.id = w.lesson_id
-          JOIN modules m ON m.id = l.module_id
-          WHERE m.course_id = enrollments.course_id
-            AND w.user_id = enrollments.user_id AND w.position_seconds > 0
-        UNION ALL
-        SELECT lp.completed_at FROM lesson_progress lp
-          JOIN lessons l ON l.id = lp.lesson_id
-          JOIN modules m ON m.id = l.module_id
-          WHERE m.course_id = enrollments.course_id
-            AND lp.user_id = enrollments.user_id AND lp.status = 'completed'
-      )
-    );
-  `);
+  stampLastActive(db);
 
   console.log(
     `Stamped lastActiveAt on ${countRows(schema.enrollments, isNotNull(schema.enrollments.lastActiveAt))} Enrollments.`
