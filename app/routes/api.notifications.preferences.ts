@@ -5,7 +5,8 @@ import * as notifications from "~/lib/notifications.server";
 import { getCurrentUserId } from "~/lib/session";
 
 // GET and PUT /api/notifications/preferences: the session user's Notification
-// mutes, for the settings card. Knock is called here with the secret key, so
+// mutes (categories, and Your progress per course), for the settings card and
+// the Inbox's "Mute this course". Knock is called here with the secret key, so
 // the browser never calls setPreferences.
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -31,6 +32,7 @@ export async function action({ request }: Route.ActionArgs) {
     db,
     userId,
     body,
-    notifications.configuredTransport()
+    notifications.configuredTransport(),
+    new Date()
   );
 }

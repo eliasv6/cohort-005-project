@@ -150,6 +150,13 @@ export const enrollments = sqliteTable(
     inactiveNudgesUsed: integer("inactive_nudges_used").notNull().default(0),
     inactiveGeneration: integer("inactive_generation").notNull().default(0),
     inactiveArmedAt: text("inactive_armed_at"),
+    // The Student muted progress Notifications (Your progress) for this
+    // course. While set, nothing time-based is armed and halfway and Completed
+    // aren't sent. An approved refund deletes the row, so buying again starts
+    // unmuted.
+    motivationMuted: integer("motivation_muted", { mode: "boolean" })
+      .notNull()
+      .default(false),
   },
   (table) => [index("enrollments_course_idx").on(table.courseId)]
 );

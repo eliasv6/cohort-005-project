@@ -1,0 +1,1 @@
+ALTER TABLE `enrollments` ADD `motivation_muted` integer DEFAULT false NOT NULL;

@@ -75,6 +75,7 @@ describe("reading category mutes", () => {
           { category: "motivation", muted: false },
           { category: "courses", muted: false },
         ],
+        courses: [],
       },
     });
   });
@@ -87,6 +88,7 @@ describe("reading category mutes", () => {
           { category: "discussion", muted: false },
           { category: "course-activity", muted: false },
         ],
+        courses: [],
       },
     });
   });
@@ -218,6 +220,7 @@ describe("muting and unmuting a category", () => {
           { category: "motivation", muted: false },
           { category: "courses", muted: false },
         ],
+        courses: [],
       },
     });
   });

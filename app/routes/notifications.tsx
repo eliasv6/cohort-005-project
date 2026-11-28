@@ -16,6 +16,7 @@ import {
   ChartColumn,
   Check,
   CheckCheck,
+  EllipsisVertical,
   LogOut,
   MessageSquare,
   Receipt,
@@ -37,6 +38,12 @@ import {
   type FeedItem,
 } from "~/components/notifications";
 import { Button } from "~/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { db } from "~/db";
@@ -48,6 +55,7 @@ import {
   inboxTabsByRole,
   type InboxFilter,
 } from "~/lib/notifications/catalogue";
+import type { PreferenceUpdate } from "~/lib/notifications/preferences";
 import { getCurrentUserId } from "~/lib/session";
 import { cn, formatRelativeTime } from "~/lib/utils";
 
@@ -475,9 +483,89 @@ function markRead(feed: Feed, item: FeedItem) {
   if (item.read_at === null) void feed.markAsRead(item);
 }
 
+// ─── Mute this course ───
+// The hover menu of a Your progress row (Not started, Inactive, halfway)
+// mutes progress Notifications for its course, through the preferences
+// route. The Inbox stays as it is; the course is listed with Unmute on the
+// settings card.
+
+const MUTABLE_PROGRESS_WORKFLOWS = new Set(["not-started", "inactive", "halfway"]);
+
+/** The row's course id, if its type can be muted for one course. */
+function mutableCourseId(item: FeedItem): number | null {
+  if (!MUTABLE_PROGRESS_WORKFLOWS.has(item.source.key)) return null;
+  const raw: unknown = item.data?.course_id;
+  const id = typeof raw === "string" ? Number(raw) : NaN;
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+async function setCourseMuted(courseId: number, muted: boolean) {
+  const update: PreferenceUpdate = { kind: "course", courseId, muted };
+  const response = await fetch("/api/notifications/preferences", {
+    method: "PUT",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(update),
+  });
+  if (!response.ok) throw new Error(`Mute failed: ${response.status}`);
+}
+
+async function muteCourse(courseId: number, title: string | null) {
+  const name = title ?? "this course";
+  try {
+    await setCourseMuted(courseId, true);
+  } catch {
+    toast.error(`Couldn't mute ${name}. Try again.`);
+    return;
+  }
+  toast.success(`Muted progress Notifications for ${name}`, {
+    description: "Unmute it any time in Settings.",
+    action: {
+      label: "Undo",
+      onClick: () => {
+        setCourseMuted(courseId, false).catch(() =>
+          toast.error(`Couldn't unmute ${name}. Try again in Settings.`)
+        );
+      },
+    },
+  });
+}
+
+function RowMenu({
+  courseId,
+  course,
+}: {
+  courseId: number;
+  course: string | null;
+}) {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="More actions"
+          className="absolute top-3 right-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+        >
+          <EllipsisVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => void muteCourse(courseId, course)}>
+          <BellOff />
+          Mute this course
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function InboxRow({ feed, item }: { feed: Feed; item: FeedItem }) {
   const navigate = useNavigate();
   const unread = item.read_at === null;
+  const mutableCourse = mutableCourseId(item);
   const Icon = typeIcon(item);
   const course = courseTitle(item);
   const occurred = occurredAt(item);
@@ -544,11 +632,17 @@ function InboxRow({ feed, item }: { feed: Feed; item: FeedItem }) {
           variant="outline"
           size="xs"
           onClick={() => markRead(feed, item)}
-          className="absolute top-3 right-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className={cn(
+            "absolute top-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100",
+            mutableCourse === null ? "right-8" : "right-16"
+          )}
         >
           <Check />
           Mark read
         </Button>
+      )}
+      {mutableCourse !== null && (
+        <RowMenu courseId={mutableCourse} course={course} />
       )}
     </li>
   );

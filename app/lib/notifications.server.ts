@@ -27,6 +27,8 @@ export {
 } from "./notifications/new-material.server";
 export {
   activityRecorded,
+  courseMotivationMuted,
+  courseMotivationUnmuted,
   enrollmentCreated,
 } from "./notifications/nudges.server";
 export {

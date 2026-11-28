@@ -53,6 +53,13 @@ import { enqueueCancel, enqueueTrigger, enrollmentLane } from "./outbox.server";
 // the raise cancelled, so the drainer holds it until 10 s after that cancel
 // was sent. An approval deletes the Enrollment first, so there is nothing
 // left to re-arm.
+//
+// Motivation mute: a Student can mute Your progress for one course
+// (`motivationMuted` on the Enrollment). It suppresses like the Refund hold:
+// nothing is planned while it is set, activity still stamps `lastActiveAt`,
+// and unmuting re-arms Inactive as a new generation from `lastActiveAt`, with
+// the due times that passed while muted used up. Halfway and Course completed
+// aren't sent for a muted course either (progress.server.ts).
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -75,7 +82,7 @@ type InactiveFacts = Pick<
 /** What the plan is worked out from. Later nudge rules add facts here. */
 export type NudgeFacts = Pick<
   Enrollment,
-  "enrolledAt" | "lastActiveAt" | "completedAt"
+  "enrolledAt" | "lastActiveAt" | "completedAt" | "motivationMuted"
 > &
   InactiveFacts & {
     /** An Open Refund Request on an Individual Purchase of the course. */
@@ -105,7 +112,7 @@ function live(dueAt: Date, now: Date): string | null {
 
 /** What should be armed for an Enrollment with these facts, as of `now`. */
 export function planNudges(facts: NudgeFacts, now: Date): NudgePlan {
-  if (facts.refundHeld) return NOTHING_ARMED;
+  if (facts.refundHeld || facts.motivationMuted) return NOTHING_ARMED;
   const finished = facts.completedAt !== null;
   const started = facts.lastActiveAt !== null;
 
@@ -544,4 +551,74 @@ export function refundHoldLifted(
     }
     armNudges(tx, now, id, armed);
   }
+}
+
+/**
+ * Sets the Motivation mute on each of the Student's Enrollments on the
+ * course, then re-arms. An Enrollment already in that state is left alone.
+ * Returns how many Enrollments the Student has on the course.
+ */
+function setMotivationMuted(
+  tx: Queryable,
+  now: Date,
+  input: { userId: number; courseId: number },
+  muted: boolean
+): number {
+  const ids = enrollmentIdsOn(tx, input.userId, input.courseId);
+  for (const id of ids) {
+    const enrollment = getEnrollment(tx, id);
+    if (enrollment.motivationMuted === muted) continue;
+    const armed = planNudges(enrollment, now);
+    // Unmuting starts a new Inactive generation (never the cancelled key).
+    const rearm = muted ? null : rearmInactive(enrollment);
+    tx.update(enrollments)
+      .set({ motivationMuted: muted, ...rearm })
+      .where(eq(enrollments.id, id))
+      .run();
+    armNudges(tx, now, id, armed);
+  }
+  return ids.length;
+}
+
+/**
+ * Motivation muted for a course: cancels Not started and Inactive on each of
+ * the Student's Enrollments' lanes, and stops halfway and Course completed
+ * for the course. Returns how many Enrollments the Student has on it (0:
+ * nothing was muted).
+ */
+export function courseMotivationMuted(
+  tx: Queryable,
+  now: Date,
+  input: { userId: number; courseId: number }
+): number {
+  return setMotivationMuted(tx, now, input, true);
+}
+
+/**
+ * Motivation unmuted for a course: re-arms through the arming function.
+ * Inactive re-arms as a new generation from `lastActiveAt`, so the due times
+ * that passed while muted are used up and nothing is sent in a burst; Not
+ * started is triggered again if its due time is still to come. Halfway and
+ * Course completed reached while muted stay unsent. Returns how many
+ * Enrollments the Student has on the course.
+ */
+export function courseMotivationUnmuted(
+  tx: Queryable,
+  now: Date,
+  input: { userId: number; courseId: number }
+): number {
+  return setMotivationMuted(tx, now, input, false);
+}
+
+/** The courses the Student has muted, by title. */
+export function mutedCourses(tx: Queryable, userId: number) {
+  return tx
+    .selectDistinct({ courseId: courses.id, title: courses.title })
+    .from(enrollments)
+    .innerJoin(courses, eq(enrollments.courseId, courses.id))
+    .where(
+      and(eq(enrollments.userId, userId), eq(enrollments.motivationMuted, true))
+    )
+    .orderBy(asc(courses.title), asc(courses.id))
+    .all();
 }

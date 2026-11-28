@@ -18,6 +18,8 @@ import { enqueueTrigger } from "./outbox.server";
 // halfway (type 7) is sent. The first time it reaches 100%, `completedAt` is
 // stamped and course-completed (type 9) is sent. Both stamps stay set, so
 // neither Notification repeats when lessons are added and Progress drops.
+// While the Student has muted Motivation for the course, both are stamped
+// silently and never sent, not even after unmuting.
 
 type Enrollment = typeof enrollments.$inferSelect;
 type Course = { id: number; title: string; slug: string };
@@ -111,6 +113,7 @@ function recheckEnrollment(
       actorId: enrollment.userId,
       completions: 1,
     });
+    if (enrollment.motivationMuted) return;
     const latest = latestCompletion(courseLessons, completions);
     enqueueTrigger(tx, now, {
       workflow: "course-completed",
@@ -125,6 +128,7 @@ function recheckEnrollment(
     return;
   }
 
+  if (enrollment.motivationMuted) return;
   const next = courseLessons.find((lesson) => !completions.has(lesson.id));
   if (!next) return;
   enqueueTrigger(tx, now, {
