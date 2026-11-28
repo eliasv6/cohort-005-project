@@ -556,6 +556,33 @@ describe("the preferences routes and course mutes", () => {
     ]);
   });
 
+  it("lets an Instructor unmute a course they muted, which the settings card lists for them", async () => {
+    makeIndividualPurchase(db, ENROLLED, {
+      buyerId: base.instructor.id,
+      courseId: base.course.id,
+      amountPaid: 4900,
+      country: "US",
+    });
+    await setCourseMute(
+      true,
+      after(ENROLLED, HOUR),
+      base.course.id,
+      base.instructor.id
+    );
+    expect((await read(base.instructor.id)).body.courses).toEqual([
+      { courseId: base.course.id, title: base.course.title },
+    ]);
+
+    const unmuted = await setCourseMute(
+      false,
+      after(ENROLLED, DAY),
+      base.course.id,
+      base.instructor.id
+    );
+
+    expect(unmuted.body.courses).toEqual([]);
+  });
+
   it("refuses a course the user has no Enrollment on, and arms nothing", async () => {
     await expect(mute(after(ENROLLED, HOUR))).rejects.toMatchObject({
       init: { status: 400 },
