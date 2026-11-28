@@ -36,6 +36,7 @@ describe("markTabRead: which Notifications a tab covers", () => {
     ["your-progress", ["course-completed", "halfway", "not-started"]],
     ["courses-and-refunds", ["new-material", "refund-request-decided"]],
     ["questions-and-replies", ["instructor-new-reply", "new-question"]],
+    ["course-activity", ["course-activity"]],
   ])("the %s tab sends its own workflows", async (tab, workflows) => {
     const { knock } = await readTab(tab);
 
@@ -53,13 +54,6 @@ describe("markTabRead: which Notifications a tab covers", () => {
       ]);
     }
   );
-
-  it("a tab whose types haven't shipped reads nothing, rather than everything", async () => {
-    const { knock, response } = await readTab("course-activity");
-
-    expect(response.ok).toBe(true);
-    expect(knock.bulkReads).toEqual([]);
-  });
 });
 
 describe("markTabRead: the cutoff", () => {

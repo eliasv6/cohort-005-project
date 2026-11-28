@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { courseRatings, courses } from "~/db/schema";
 import type { Queryable } from "~/db/types";
+import * as notifications from "~/lib/notifications.server";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
 
 export type RateCourseInput = {
@@ -49,25 +50,26 @@ export function rateCourse(
       )
       .get();
 
-    if (existing) {
-      return tx
-        .update(courseRatings)
-        .set({ rating, updatedAt: now.toISOString() })
-        .where(eq(courseRatings.id, existing.id))
-        .returning()
-        .get();
-    }
+    const saved = existing
+      ? tx
+          .update(courseRatings)
+          .set({ rating, updatedAt: now.toISOString() })
+          .where(eq(courseRatings.id, existing.id))
+          .returning()
+          .get()
+      : tx
+          .insert(courseRatings)
+          .values({
+            userId,
+            courseId,
+            rating,
+            createdAt: now.toISOString(),
+            updatedAt: now.toISOString(),
+          })
+          .returning()
+          .get();
 
-    return tx
-      .insert(courseRatings)
-      .values({
-        userId,
-        courseId,
-        rating,
-        createdAt: now.toISOString(),
-        updatedAt: now.toISOString(),
-      })
-      .returning()
-      .get();
+    notifications.ratingSaved(tx, now, { userId, courseId });
+    return saved;
   });
 }

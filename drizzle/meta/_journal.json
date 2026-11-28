@@ -120,6 +120,13 @@
       "when": 1795849865096,
       "tag": "0016_charming_black_tarantula",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1795850313007,
+      "tag": "0017_chemical_doctor_doom",
+      "breakpoints": true
     }
   ]
 }

@@ -182,6 +182,25 @@ export const notificationCatalogue = {
       })
       .strict(),
   },
+  // One summary per Instructor and course, archived and replaced on each
+  // bump until it is read. `url` is the course's Students page. The template
+  // leaves out zero counts. `ratings_average` is null with no ratings.
+  "course-activity": {
+    number: 12,
+    category: "course-activity",
+    recipientRole: "instructor",
+    tab: "course-activity",
+    actor: "none",
+    data: basePayload
+      .extend({
+        since: z.string().datetime(),
+        new_enrollments: z.number().int().min(0),
+        completions: z.number().int().min(0),
+        ratings_count: z.number().int().min(0),
+        ratings_average: z.number().min(1).max(5).nullable(),
+      })
+      .strict(),
+  },
 } as const satisfies Record<string, NotificationType>;
 
 export type WorkflowKey = keyof typeof notificationCatalogue;
