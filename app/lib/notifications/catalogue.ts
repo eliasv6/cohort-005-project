@@ -52,7 +52,32 @@ export type NotificationType = {
   data: z.ZodType<Record<string, unknown>>;
 };
 
+/**
+ * New material: the announced lessons in course order (at least one), and the
+ * Instructor's note, or null without one. A feed client in Knock's default
+ * compact mode drops the `lessons` array from `data`, so an Inbox row that
+ * lists them must fetch with `mode: "rich"`. The template body renders from
+ * the full payload either way.
+ */
+const newMaterialPayload = basePayload
+  .extend({
+    announcement_id: id,
+    lessons: z
+      .array(z.object({ id, title: z.string().min(1) }).strict())
+      .min(1),
+    note: z.string().min(1).nullable(),
+  })
+  .strict();
+
 export const notificationCatalogue = {
+  "new-material": {
+    number: 3,
+    category: "courses",
+    recipientRole: "student",
+    tab: "courses-and-refunds",
+    actor: "required",
+    data: newMaterialPayload,
+  },
   "new-question": {
     number: 10,
     category: "discussion",

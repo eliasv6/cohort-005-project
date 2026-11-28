@@ -54,11 +54,14 @@ import {
   Award,
   Globe,
   FileText,
+  Megaphone,
 } from "lucide-react";
 import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { parseFormData, parseParams } from "~/lib/validation";
 import { deleteLesson, deleteModule } from "~/lib/curriculum.server";
+import { getAnnounceForm, sendAnnouncement } from "~/lib/announcements.server";
+import { AnnouncePanel } from "~/components/announce-panel";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -531,6 +534,22 @@ const courseEditorActionSchema = z.discriminatedUnion("intent", [
     intent: z.literal("update-sales-copy"),
     salesCopy: z.string().trim().min(1, "Sales copy cannot be empty."),
   }),
+  z.object({
+    intent: z.literal("announce"),
+    lessonIds: z
+      .string()
+      .transform((ids) => ids.split(",").filter((id) => id !== ""))
+      .pipe(
+        z
+          .array(z.coerce.number().int().positive())
+          .min(1, "Pick at least one lesson to announce.")
+      ),
+    note: z
+      .string()
+      .trim()
+      .max(1000, "Keep the note under 1,000 characters.")
+      .optional(),
+  }),
 ]);
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -630,7 +649,19 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 
   const quizCount = lessonQuizzes.length;
 
-  return { course, lessonCount, enrollmentCount, students, quizCount };
+  const announceForm = getAnnounceForm(db, {
+    courseId,
+    senderId: currentUserId,
+  });
+
+  return {
+    course,
+    lessonCount,
+    enrollmentCount,
+    students,
+    quizCount,
+    announceForm,
+  };
 }
 
 export async function action({ params, request }: Route.ActionArgs) {
@@ -835,6 +866,26 @@ export async function action({ params, request }: Route.ActionArgs) {
   if (intent === "update-sales-copy") {
     updateCourseSalesCopy(courseId, parsed.data.salesCopy);
     return { success: true, field: "sales-copy" };
+  }
+
+  if (intent === "announce") {
+    try {
+      const announcement = sendAnnouncement(db, new Date(), {
+        courseId,
+        senderId: currentUserId,
+        lessonIds: parsed.data.lessonIds,
+        note: parsed.data.note ?? null,
+      });
+      return {
+        success: true,
+        field: "announcement",
+        recipientCount: announcement.recipientCount,
+      };
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Couldn't send it.";
+      return data({ error: message }, { status: 400 });
+    }
   }
 
   throw data("Invalid action.", { status: 400 });
@@ -1483,8 +1534,14 @@ function statusBadgeColor(status: string) {
 export default function InstructorCourseEditor({
   loaderData,
 }: Route.ComponentProps) {
-  const { course, lessonCount, enrollmentCount, students, quizCount } =
-    loaderData;
+  const {
+    course,
+    lessonCount,
+    enrollmentCount,
+    students,
+    quizCount,
+    announceForm,
+  } = loaderData;
   const statusFetcher = useFetcher();
   const reorderFetcher = useFetcher();
   const lessonReorderFetcher = useFetcher();
@@ -1704,6 +1761,10 @@ export default function InstructorCourseEditor({
           <TabsTrigger value="students">
             <Users className="size-4" />
             Students
+          </TabsTrigger>
+          <TabsTrigger value="announce">
+            <Megaphone className="size-4" />
+            Announce
           </TabsTrigger>
         </TabsList>
 
@@ -2202,6 +2263,14 @@ export default function InstructorCourseEditor({
               </CardContent>
             </Card>
           )}
+        </TabsContent>
+
+        {/* Announce Tab */}
+        <TabsContent value="announce" className="mt-6">
+          <AnnouncePanel
+            key={announceForm.history[0]?.id ?? "none"}
+            form={announceForm}
+          />
         </TabsContent>
       </Tabs>
     </div>
