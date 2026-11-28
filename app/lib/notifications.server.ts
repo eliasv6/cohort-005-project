@@ -18,6 +18,10 @@ export {
   newMaterialRecipientIds,
 } from "./notifications/new-material.server";
 export {
+  lessonCompleted,
+  lessonsDeleted,
+} from "./notifications/progress.server";
+export {
   refundRequestApproved,
   refundRequestDeclined,
 } from "./notifications/refunds.server";

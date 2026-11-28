@@ -131,7 +131,12 @@ export const enrollments = sqliteTable(
     enrolledAt: text("enrolled_at")
       .notNull()
       .$defaultFn(() => new Date().toISOString()),
+    // Stamped the first time Progress reaches 100%. It stays set when lessons
+    // are added later.
     completedAt: text("completed_at"),
+    // Stamped the first time Progress reaches 50%, so halfway is sent at most
+    // once per Enrollment.
+    halfwayAt: text("halfway_at"),
   },
   (table) => [index("enrollments_course_idx").on(table.courseId)]
 );
@@ -330,9 +335,10 @@ export const comments = sqliteTable(
   "comments",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    lessonId: integer("lesson_id")
-      .notNull()
-      .references(() => lessons.id),
+    // Null once the lesson is deleted. Its comments are soft-deleted and
+    // detached rather than removed, so read Notifications about them still
+    // resolve to a deleted comment.
+    lessonId: integer("lesson_id").references(() => lessons.id),
     userId: integer("user_id")
       .notNull()
       .references(() => users.id),
