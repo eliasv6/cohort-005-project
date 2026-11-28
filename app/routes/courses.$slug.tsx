@@ -51,6 +51,7 @@ import {
 } from "~/lib/ppp";
 import { parseFormData } from "~/lib/validation";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
+import { rateCourse } from "~/lib/ratings.server";
 import { StarRating, StarRatingInput } from "~/components/star-rating";
 
 function getCourseBySlug(slug: string) {
@@ -327,41 +328,6 @@ function getCourseRatingSummary(courseId: number): CourseRatingSummary {
   };
 }
 
-function rateCourse(userId: number, courseId: number, rating: number) {
-  if (!Number.isInteger(rating) || rating < MIN_RATING || rating > MAX_RATING) {
-    throw new Error(
-      `Rating must be a whole number between ${MIN_RATING} and ${MAX_RATING}`
-    );
-  }
-
-  const course = db
-    .select({ id: courses.id })
-    .from(courses)
-    .where(eq(courses.id, courseId))
-    .get();
-
-  if (!course) {
-    throw new Error("Course not found");
-  }
-
-  const existing = findRating(userId, courseId);
-
-  if (existing) {
-    return db
-      .update(courseRatings)
-      .set({ rating, updatedAt: new Date().toISOString() })
-      .where(eq(courseRatings.id, existing.id))
-      .returning()
-      .get();
-  }
-
-  return db
-    .insert(courseRatings)
-    .values({ userId, courseId, rating })
-    .returning()
-    .get();
-}
-
 const ratingSchema = z.object({
   rating: z.coerce.number().int().min(MIN_RATING).max(MAX_RATING),
 });
@@ -475,7 +441,11 @@ export async function action({ params, request }: Route.ActionArgs) {
     return { ok: false as const, error: "Please choose a rating from 1 to 5." };
   }
 
-  rateCourse(currentUserId, course.id, parsed.data.rating);
+  rateCourse(db, new Date(), {
+    userId: currentUserId,
+    courseId: course.id,
+    rating: parsed.data.rating,
+  });
 
   return { ok: true as const, error: null };
 }
