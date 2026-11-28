@@ -5,6 +5,7 @@ import {
 } from "./catalogue";
 import {
   KnockApiError,
+  type BulkArchiveRequest,
   type KnockTransport,
   type TriggerRequest,
 } from "./transport.server";
@@ -16,13 +17,15 @@ import {
 // and recorded in `rejected`, never in `triggers`. So a test that asserts on
 // `triggers` also checks every payload. It can be scripted to fail.
 
-export type FakeOperation = "trigger";
+export type FakeOperation = "trigger" | "bulkArchive";
 
 export type FakeKnock = KnockTransport & {
   /** Accepted triggers, in the order Knock received them. Replays are not repeated. */
   readonly triggers: TriggerRequest[];
   /** Triggers the fake refused, with the reason. */
   readonly rejected: { request: TriggerRequest; reason: string }[];
+  /** Bulk archives of Unread messages, in the order Knock received them. */
+  readonly bulkArchives: BulkArchiveRequest[];
   /**
    * Makes the next call to `operation` throw `error` instead (default: a 503).
    * Calls queue up: script several to fail several attempts in a row.
@@ -58,13 +61,18 @@ function validate(request: TriggerRequest): string | null {
 export function createFakeKnock(): FakeKnock {
   const triggers: TriggerRequest[] = [];
   const rejected: FakeKnock["rejected"] = [];
-  const failures: Record<FakeOperation, KnockApiError[]> = { trigger: [] };
+  const bulkArchives: BulkArchiveRequest[] = [];
+  const failures: Record<FakeOperation, KnockApiError[]> = {
+    trigger: [],
+    bulkArchive: [],
+  };
   const runsByIdempotencyKey = new Map<string, string>();
   let nextRunId = 1;
 
   return {
     triggers,
     rejected,
+    bulkArchives,
 
     failNext(operation, error) {
       failures[operation].push(
@@ -96,6 +104,12 @@ export function createFakeKnock(): FakeKnock {
       runsByIdempotencyKey.set(request.idempotencyKey, workflowRunId);
       triggers.push(request);
       return { workflowRunId };
+    },
+
+    async bulkArchive(request) {
+      const failure = failures.bulkArchive.shift();
+      if (failure) throw failure;
+      bulkArchives.push(request);
     },
   };
 }

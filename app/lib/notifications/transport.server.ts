@@ -27,8 +27,19 @@ export type TriggerRequest = {
 
 export type TriggerResult = { workflowRunId: string };
 
+/**
+ * Archives every recipient's Unread feed messages of one workflow whose
+ * trigger data matches `triggerData` (flat, string values). Filtering on
+ * Unread makes a repeat harmless, and a read message stays in history.
+ */
+export type BulkArchiveRequest = {
+  workflow: WorkflowKey;
+  triggerData: Record<string, string>;
+};
+
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
+  bulkArchive(request: BulkArchiveRequest): Promise<void>;
 }
 
 /**
@@ -95,6 +106,23 @@ export function knockTransport(config: KnockConfig): KnockTransport {
           { idempotencyKey: request.idempotencyKey }
         );
         return { workflowRunId: response.workflow_run_id };
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async bulkArchive(request) {
+      try {
+        // Asynchronous on Knock's side: it returns a queued bulk operation.
+        await knock.channels.bulk.updateMessageStatus(
+          config.feedChannelId,
+          "archive",
+          {
+            workflows: [request.workflow],
+            trigger_data: JSON.stringify(request.triggerData),
+            engagement_status: "unread",
+          }
+        );
       } catch (error) {
         throw toKnockApiError(error);
       }

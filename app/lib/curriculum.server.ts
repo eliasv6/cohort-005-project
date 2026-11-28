@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { lessons, modules } from "~/db/schema";
 import type { Queryable, Tx } from "~/db/types";
+import * as notifications from "~/lib/notifications.server";
 
 // ─── Curriculum ───
 // Removing lessons from a course. Deleting a module deletes its lessons, and
@@ -14,7 +15,15 @@ type Module = typeof modules.$inferSelect;
 
 /** The one place a lesson is deleted. */
 function removeLesson(tx: Tx, now: Date, lessonId: number): Lesson | undefined {
-  return tx.delete(lessons).where(eq(lessons.id, lessonId)).returning().get();
+  const removed = tx
+    .delete(lessons)
+    .where(eq(lessons.id, lessonId))
+    .returning()
+    .get();
+  if (removed) {
+    notifications.announcedLessonDeleted(tx, now, { lessonId });
+  }
+  return removed;
 }
 
 export type DeleteLessonInput = { lessonId: number };
