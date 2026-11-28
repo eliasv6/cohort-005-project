@@ -41,6 +41,11 @@ const discussionPayload = basePayload.extend({
   question_id: id,
 });
 
+/** Types 1, 2 and 11: a Discussion Notification about one Reply. */
+const replyPayload = discussionPayload.extend({
+  reply_id: id,
+});
+
 export type NotificationType = {
   /** The type's number in the spec's catalogue table. */
   number: number;
@@ -53,6 +58,22 @@ export type NotificationType = {
 };
 
 export const notificationCatalogue = {
+  "question-answered": {
+    number: 1,
+    category: "discussion",
+    recipientRole: "student",
+    tab: "discussion",
+    actor: "required",
+    data: replyPayload.strict(),
+  },
+  "new-reply": {
+    number: 2,
+    category: "discussion",
+    recipientRole: "student",
+    tab: "discussion",
+    actor: "required",
+    data: replyPayload.strict(),
+  },
   "new-question": {
     number: 10,
     category: "discussion",
@@ -60,6 +81,14 @@ export const notificationCatalogue = {
     tab: "questions-and-replies",
     actor: "required",
     data: discussionPayload.strict(),
+  },
+  "instructor-new-reply": {
+    number: 11,
+    category: "discussion",
+    recipientRole: "instructor",
+    tab: "questions-and-replies",
+    actor: "required",
+    data: replyPayload.strict(),
   },
 } as const satisfies Record<string, NotificationType>;
 

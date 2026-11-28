@@ -390,7 +390,8 @@ export const notificationOutbox = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     operation: text("operation").notNull().$type<OutboxOperation>(),
-    // The Knock workflow key, for a trigger or a cancel.
+    // The Knock workflow key, for a trigger or a cancel. On an archive, the one
+    // workflow it is limited to, or null for every workflow.
     workflow: text("workflow"),
     // User ids, at most 1,000. Identified inline (name, email) at send time.
     recipients: text("recipients", { mode: "json" })
@@ -399,7 +400,8 @@ export const notificationOutbox = sqliteTable(
     // The acting person, sent as Knock's inline `actor`. Null when none.
     actorId: integer("actor_id"),
     // The trigger's `data` as snapshotted when the row is written, without
-    // `occurred_at`, which is this row's `createdAt`.
+    // `occurred_at`, which is this row's `createdAt`. On an archive, its
+    // trigger-data filter (and `recipients` is empty).
     data: text("data", { mode: "json" })
       .notNull()
       .$type<Record<string, unknown>>(),

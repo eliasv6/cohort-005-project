@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useFetcher } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useFetcher, useLocation } from "react-router";
 import { toast } from "sonner";
 import { MessageSquare, Pencil, Reply, Trash2 } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -190,27 +190,58 @@ function CommentActions({
   );
 }
 
+/**
+ * The anchor a Discussion Notification links to: `…/lessons/<id>#comment-<id>`.
+ * scroll-mt keeps the comment clear of the top edge when the page jumps to it.
+ */
+function commentAnchor(commentId: number) {
+  return `comment-${commentId}`;
+}
+
+/** The comment id in a `#comment-<id>` hash, or null. */
+function linkedCommentId(hash: string) {
+  const match = /^#comment-(\d+)$/.exec(hash);
+  return match ? Number(match[1]) : null;
+}
+
+function containsComment(comments: RenderedComment[], commentId: number) {
+  return comments.some(
+    (comment) =>
+      comment.id === commentId ||
+      comment.replies.some((reply) => reply.id === commentId)
+  );
+}
+
 function CommentItem({
   comment,
   currentUserId,
   canModerate,
   canPost,
   isReply,
+  linkedId,
 }: {
   comment: RenderedComment;
   currentUserId: number | null;
   canModerate: boolean;
   canPost: boolean;
   isReply: boolean;
+  /** The comment a followed link points at, highlighted. */
+  linkedId: number | null;
 }) {
   const [editing, setEditing] = useState(false);
   const [replying, setReplying] = useState(false);
 
   const isAuthor = currentUserId !== null && comment.author.id === currentUserId;
+  const anchor = {
+    id: commentAnchor(comment.id),
+    "data-linked": comment.id === linkedId ? "" : undefined,
+  };
+  const linkedClass =
+    "scroll-mt-6 data-[linked]:-mx-3 data-[linked]:rounded-md data-[linked]:bg-primary/5 data-[linked]:px-3";
 
   if (comment.deleted) {
     return (
-      <div className="py-3">
+      <div {...anchor} className={cn("py-3", linkedClass)}>
         <p className="text-sm italic text-muted-foreground">
           This comment was deleted.
         </p>
@@ -219,13 +250,17 @@ function CommentItem({
           currentUserId={currentUserId}
           canModerate={canModerate}
           canPost={canPost}
+          linkedId={linkedId}
         />
       </div>
     );
   }
 
   return (
-    <div className={cn("py-3", isReply && "border-l pl-4")}>
+    <div
+      {...anchor}
+      className={cn("py-3", linkedClass, isReply && "border-l pl-4")}
+    >
       <div className="flex items-start gap-3">
         <UserAvatar
           name={comment.author.name}
@@ -304,6 +339,7 @@ function CommentItem({
         currentUserId={currentUserId}
         canModerate={canModerate}
         canPost={canPost}
+        linkedId={linkedId}
       />
     </div>
   );
@@ -314,11 +350,13 @@ function Replies({
   currentUserId,
   canModerate,
   canPost,
+  linkedId,
 }: {
   comment: RenderedComment;
   currentUserId: number | null;
   canModerate: boolean;
   canPost: boolean;
+  linkedId: number | null;
 }) {
   if (comment.replies.length === 0) return null;
 
@@ -332,6 +370,7 @@ function Replies({
           canModerate={canModerate}
           canPost={canPost}
           isReply
+          linkedId={linkedId}
         />
       ))}
     </div>
@@ -352,13 +391,37 @@ export function CommentThread({
   canPost: boolean;
   instructorName: string;
 }) {
+  // The hash never reaches the server, so read it after hydration.
+  const location = useLocation();
+  const [linkedId, setLinkedId] = useState<number | null>(null);
+  useEffect(() => {
+    setLinkedId(linkedCommentId(location.hash));
+  }, [location.hash]);
+
+  // A followed link whose comment is gone (deleted, with no Replies left).
+  const linkedMissing =
+    linkedId !== null && !containsComment(comments, linkedId);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (linkedMissing) cardRef.current?.scrollIntoView({ block: "start" });
+  }, [linkedMissing]);
+
   return (
-    <Card className="mb-8">
+    <Card ref={cardRef} className="mb-8 scroll-mt-6">
       <CardContent className="p-6">
         <div className="mb-4 flex items-center gap-2">
           <MessageSquare className="size-5 text-primary" />
           <h2 className="text-xl font-semibold">Questions &amp; Discussion</h2>
         </div>
+
+        {linkedMissing && (
+          <p
+            role="status"
+            className="mb-4 rounded-md border border-dashed p-3 text-sm italic text-muted-foreground"
+          >
+            The question you followed was deleted.
+          </p>
+        )}
 
         {comments.length === 0 ? (
           <div className="rounded-lg border border-dashed p-6 text-center">
@@ -378,6 +441,7 @@ export function CommentThread({
                 canModerate={canModerate}
                 canPost={canPost}
                 isReply={false}
+                linkedId={linkedId}
               />
             ))}
           </div>

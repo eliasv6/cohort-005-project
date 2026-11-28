@@ -88,6 +88,8 @@ export function postComment(
 
     if (parentId === null) {
       notifications.questionPosted(tx, now, { questionId: comment.id });
+    } else {
+      notifications.replyPosted(tx, now, { replyId: comment.id });
     }
 
     return comment;
@@ -157,11 +159,13 @@ export function softDeleteComment(
       return existing;
     }
 
-    return tx
+    const deleted = tx
       .update(comments)
       .set({ deletedAt: now.toISOString() })
       .where(eq(comments.id, existing.id))
       .returning()
       .get();
+    notifications.commentSoftDeleted(tx, now, { commentId: deleted.id });
+    return deleted;
   });
 }

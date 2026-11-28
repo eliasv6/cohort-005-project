@@ -8,8 +8,9 @@ import type { KnockConfig } from "./config.server";
 // fake-knock.server.ts. The drainer is the only caller.
 //
 // Each Knock operation the spec needs becomes one method here, added by the
-// ticket that first needs it: trigger (now), then cancel, bulk archive, list
-// Unread messages, archive by message ids, bulk read, and get/set preferences.
+// ticket that first needs it: trigger, bulk archive of Unread (now), then
+// cancel, list Unread messages, archive by message ids, bulk read, and get/set
+// preferences.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
 /** A recipient or actor, identified inline on the call. */
@@ -27,8 +28,21 @@ export type TriggerRequest = {
 
 export type TriggerResult = { workflowRunId: string };
 
+/**
+ * Archives every recipient's **Unread** feed messages whose trigger data
+ * matches every pair in `triggerData`, from one workflow or (null) from all.
+ * Read messages stay in Inbox history, and filtering on Unread makes a repeat
+ * harmless. Knock runs it asynchronously.
+ */
+export type BulkArchiveRequest = {
+  workflow: WorkflowKey | null;
+  /** Flat id filters, e.g. `{ reply_id: "42" }`. Must not be empty. */
+  triggerData: Record<string, string>;
+};
+
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
+  bulkArchive(request: BulkArchiveRequest): Promise<void>;
 }
 
 /**
@@ -95,6 +109,26 @@ export function knockTransport(config: KnockConfig): KnockTransport {
           { idempotencyKey: request.idempotencyKey }
         );
         return { workflowRunId: response.workflow_run_id };
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async bulkArchive(request) {
+      // An empty filter would archive every Unread message on the channel.
+      if (Object.keys(request.triggerData).length === 0) {
+        throw new Error("bulkArchive needs at least one trigger-data filter");
+      }
+      try {
+        await knock.channels.bulk.updateMessageStatus(
+          config.feedChannelId,
+          "archive",
+          {
+            engagement_status: "unread",
+            trigger_data: JSON.stringify(request.triggerData),
+            ...(request.workflow ? { workflows: [request.workflow] } : {}),
+          }
+        );
       } catch (error) {
         throw toKnockApiError(error);
       }

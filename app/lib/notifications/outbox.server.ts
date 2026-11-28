@@ -48,6 +48,52 @@ export function enqueueTrigger<K extends WorkflowKey>(
   nudgeDrainer();
 }
 
+export type EnqueueBulkArchive = {
+  /** Limits the archive to one workflow. Leave it out for every workflow. */
+  workflow?: WorkflowKey;
+  /** Flat id filters on the messages' trigger data, e.g. `{ reply_id: "42" }`. */
+  triggerData: Record<string, string>;
+  lane?: string;
+};
+
+/**
+ * Writes a bulk archive of Unread messages in the caller's transaction and
+ * nudges the drainer. Safe to send more than once: it only touches Unread
+ * messages, so read ones stay in Inbox history.
+ */
+export function enqueueBulkArchive(
+  tx: Queryable,
+  now: Date,
+  archive: EnqueueBulkArchive
+) {
+  if (Object.keys(archive.triggerData).length === 0) {
+    throw new Error("An archive needs at least one trigger-data filter");
+  }
+  tx.insert(notificationOutbox)
+    .values({
+      operation: OutboxOperation.Archive,
+      workflow: archive.workflow ?? null,
+      recipients: [],
+      actorId: null,
+      data: archive.triggerData,
+      lane: archive.lane ?? null,
+      createdAt: now.toISOString(),
+    })
+    .run();
+  nudgeDrainer();
+}
+
+function archiveTriggerData(data: Record<string, unknown>) {
+  const filters: Record<string, string> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value !== "string") {
+      throw new Error(`Archive filter "${key}" is not a string`);
+    }
+    filters[key] = value;
+  }
+  return filters;
+}
+
 function identify(db: Queryable, userIds: number[]): Map<number, KnockUser> {
   if (userIds.length === 0) return new Map();
   const rows = db
@@ -91,8 +137,18 @@ async function send(db: Db, row: OutboxRow, transport: KnockTransport) {
       });
       return;
     }
+    case OutboxOperation.Archive: {
+      const workflow = row.workflow;
+      if (workflow !== null && !isWorkflowKey(workflow)) {
+        throw new Error(`Unknown workflow "${workflow}" on an archive row`);
+      }
+      await transport.bulkArchive({
+        workflow,
+        triggerData: archiveTriggerData(row.data),
+      });
+      return;
+    }
     case OutboxOperation.Cancel:
-    case OutboxOperation.Archive:
     case OutboxOperation.CourseActivity:
       throw new Error(`Outbox operation "${row.operation}" is not built yet`);
   }

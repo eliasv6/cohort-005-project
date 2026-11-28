@@ -11,7 +11,11 @@ import { knockTransport } from "./notifications/transport.server";
 // them to Knock after commit.
 
 // Event functions, one per Cadence action.
-export { questionPosted } from "./notifications/discussion.server";
+export {
+  commentSoftDeleted,
+  questionPosted,
+  replyPosted,
+} from "./notifications/discussion.server";
 
 // The catalogue: Cadence's contract with Knock.
 export {
