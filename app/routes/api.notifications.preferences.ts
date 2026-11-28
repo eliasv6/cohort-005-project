@@ -13,7 +13,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   return notifications.getNotificationPreferences(
     db,
     userId,
-    notifications.clientRouteTransport()
+    notifications.configuredTransport()
   );
 }
 
@@ -31,6 +31,6 @@ export async function action({ request }: Route.ActionArgs) {
     db,
     userId,
     body,
-    notifications.clientRouteTransport()
+    notifications.configuredTransport()
   );
 }

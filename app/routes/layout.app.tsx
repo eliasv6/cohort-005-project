@@ -7,6 +7,7 @@ import {
   NotificationsNavItem,
   NotificationsRoot,
 } from "~/components/notifications";
+import { NotificationToasts } from "~/components/notification-toasts";
 import * as notifications from "~/lib/notifications.server";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
@@ -224,6 +225,10 @@ export async function loader({ request }: Route.LoaderArgs) {
     countries: COUNTRIES,
     isTeamAdmin: currentUserId ? isTeamAdmin(currentUserId) : false,
     knock: publicKnockConfig(),
+    outboxProblemCount:
+      currentUser?.role === UserRole.Admin
+        ? notifications.countOutboxProblems(db, new Date())
+        : 0,
   };
 }
 
@@ -245,6 +250,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countries,
     isTeamAdmin: userIsTeamAdmin,
     knock,
+    outboxProblemCount,
   } = loaderData;
 
   // Platform Admin Notifications are out of scope, so Admins get no feed.
@@ -264,6 +270,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
           recentCourses={recentCourses}
           isTeamAdmin={userIsTeamAdmin}
           notificationsItem={<NotificationsNavItem />}
+          outboxProblemCount={outboxProblemCount}
         />
         <main className="flex-1 overflow-y-auto">
           <Outlet />
@@ -276,6 +283,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
           countries={countries}
         />
         <Toaster position="bottom-right" richColors closeButton />
+        <NotificationToasts />
       </div>
     </NotificationsRoot>
   );

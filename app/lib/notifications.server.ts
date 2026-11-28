@@ -36,6 +36,7 @@ export {
 // The catalogue: Cadence's contract with Knock.
 export {
   notificationCatalogue,
+  type InboxFilter,
   type InboxTab,
   type NotificationCategory,
   type TriggerData,
@@ -51,16 +52,29 @@ export {
   getNotificationPreferences,
   updateNotificationPreferences,
 } from "./notifications/preferences.server";
+export { markTabRead } from "./notifications/read-all.server";
+
+// The Platform Admin outbox page (/admin/notifications) and its nav count.
+export {
+  countOutboxProblems,
+  discardOutboxRow,
+  listOutboxProblems,
+  retryOutboxRow,
+  type OutboxProblem,
+} from "./notifications/admin.server";
 
 // Delivery, and the seams tests use.
 export { drainOutbox, type DrainResult } from "./notifications/outbox.server";
 export {
   createFakeKnock,
   type FakeKnock,
+  type FakeOperation,
 } from "./notifications/fake-knock.server";
 export {
   KnockApiError,
+  type CancelRequest,
   type BulkArchiveRequest,
+  type BulkReadRequest,
   type KnockCategoryPreferences,
   type KnockTransport,
   type TriggerRequest,
@@ -71,11 +85,10 @@ export {
 } from "./notifications/config.server";
 
 /**
- * The transport for the client-facing routes that call Knock directly
- * (preferences): the real Knock client with keys, or null without, so the
- * route returns 204.
+ * The real Knock client for a route-facing function, or null without keys
+ * (the client-facing routes then return 204, never the fake).
  */
-export function clientRouteTransport(): KnockTransport | null {
+export function configuredTransport(): KnockTransport | null {
   const config = loadKnockConfig();
   return config ? knockTransport(config) : null;
 }

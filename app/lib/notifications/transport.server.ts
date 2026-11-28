@@ -5,12 +5,13 @@ import type { KnockConfig } from "./config.server";
 // ─── The Knock transport ───
 // The notifications module's only outbound dependency. Two implementations:
 // `knockTransport` (the real API) and the strict in-memory fake in
-// fake-knock.server.ts. The drainer is the only caller.
+// fake-knock.server.ts. The drainer sends the outbox rows; the route-facing
+// functions (Mark all read, preferences) call Knock directly.
 //
 // Each Knock operation the spec needs becomes one method here, added by the
-// ticket that first needs it: trigger, bulk archive of Unread, category
-// preferences and identify (now), then cancel, list Unread messages, archive
-// by message ids and bulk read.
+// ticket that first needs it: trigger, cancel, bulk archive of Unread, bulk
+// read, category preferences and identify (now), then list Unread messages
+// and archive by message ids.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
 /** A recipient or actor, identified inline on the call. */
@@ -28,6 +29,13 @@ export type TriggerRequest = {
 
 export type TriggerResult = { workflowRunId: string };
 
+export type CancelRequest = {
+  workflow: WorkflowKey;
+  cancellationKey: string;
+  /** Recipient ids to cancel for, or null to cancel for everyone on the key. */
+  recipients: string[] | null;
+};
+
 /**
  * Archives every recipient's **Unread** feed messages whose trigger data
  * matches every pair in `triggerData`, from one workflow or (null) from all.
@@ -38,6 +46,20 @@ export type BulkArchiveRequest = {
   workflow: WorkflowKey | null;
   /** Flat id filters, e.g. `{ reply_id: "42" }`. Must not be empty. */
   triggerData: Record<string, string>;
+};
+
+/**
+ * Marks one recipient's **Unread** feed messages read (and seen, since a read
+ * Notification is always seen), from some workflows or (null) from all, that
+ * Knock inserted before `olderThan`. Mark all read sends this. Knock runs it
+ * asynchronously.
+ */
+export type BulkReadRequest = {
+  recipientId: string;
+  /** Workflow keys; null covers every workflow. Must not be empty. */
+  workflows: WorkflowKey[] | null;
+  /** Exclusive, and Knock compares whole seconds: always a whole second. */
+  olderThan: string;
 };
 
 /** One category's setting: plain on/off, or per channel type (`in_app_feed`, later `email`). */
@@ -53,7 +75,16 @@ const PREFERENCE_SET = "default";
 
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
+  /**
+   * Cancels runs still paused on `cancellationKey`. Knock answers 204 once the
+   * cancel is enqueued. A 404 (the run is already gone) is thrown as usual,
+   * and the drainer counts it as success.
+   */
+  cancel(request: CancelRequest): Promise<void>;
+  /** Archives Unread messages by workflow and trigger data. */
   bulkArchive(request: BulkArchiveRequest): Promise<void>;
+  /** Mark all read: one recipient's Unread messages, up to a cutoff. */
+  bulkRead(request: BulkReadRequest): Promise<void>;
   /**
    * The categories of the user's `default` preference set (`{}` when none are
    * set), or null when Knock has never identified the user.
@@ -143,6 +174,17 @@ export function knockTransport(config: KnockConfig): KnockTransport {
       }
     },
 
+    async cancel(request) {
+      try {
+        await knock.workflows.cancel(request.workflow, {
+          cancellation_key: request.cancellationKey,
+          recipients: request.recipients,
+        });
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
     async bulkArchive(request) {
       // An empty filter would archive every Unread message on the channel.
       if (Object.keys(request.triggerData).length === 0) {
@@ -157,6 +199,37 @@ export function knockTransport(config: KnockConfig): KnockTransport {
             trigger_data: JSON.stringify(request.triggerData),
             ...(request.workflow ? { workflows: [request.workflow] } : {}),
           }
+        );
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async bulkRead(request) {
+      // An empty list would be no filter: every workflow's messages.
+      if (request.workflows?.length === 0) {
+        throw new Error(
+          "bulkRead needs at least one workflow, or null for all"
+        );
+      }
+      const filters = {
+        recipient_ids: [request.recipientId],
+        older_than: request.olderThan,
+        ...(request.workflows ? { workflows: request.workflows } : {}),
+      };
+      try {
+        // Bulk operations run asynchronously and in no set order, so each
+        // filter must still match after the other has run: seen takes the
+        // Unseen ones, read the Unread ones.
+        await knock.channels.bulk.updateMessageStatus(
+          config.feedChannelId,
+          "seen",
+          { ...filters, engagement_status: "unseen" }
+        );
+        await knock.channels.bulk.updateMessageStatus(
+          config.feedChannelId,
+          "read",
+          { ...filters, engagement_status: "unread" }
         );
       } catch (error) {
         throw toKnockApiError(error);
