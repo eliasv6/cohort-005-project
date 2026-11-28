@@ -58,6 +58,7 @@ import {
 import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { parseFormData, parseParams } from "~/lib/validation";
+import { deleteLesson, deleteModule } from "~/lib/curriculum.server";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -233,12 +234,6 @@ function updateModuleTitle(id: number, title: string) {
     .get();
 }
 
-function deleteModule(id: number) {
-  // Delete all lessons in this module first
-  db.delete(lessons).where(eq(lessons.moduleId, id)).run();
-  return db.delete(modules).where(eq(modules.id, id)).returning().get();
-}
-
 function reorderModules(courseId: number, moduleIds: number[]) {
   for (let i = 0; i < moduleIds.length; i++) {
     db.update(modules)
@@ -299,10 +294,6 @@ function updateLessonTitle(id: number, title: string) {
     .where(eq(lessons.id, id))
     .returning()
     .get();
-}
-
-function deleteLesson(id: number) {
-  return db.delete(lessons).where(eq(lessons.id, id)).returning().get();
 }
 
 function reorderLessons(moduleId: number, lessonIds: number[]) {
@@ -746,7 +737,7 @@ export async function action({ params, request }: Route.ActionArgs) {
         { status: 404 }
       );
     }
-    deleteModule(moduleId);
+    deleteModule(db, new Date(), { moduleId });
     return { success: true, field: "module" };
   }
 
@@ -837,7 +828,7 @@ export async function action({ params, request }: Route.ActionArgs) {
         { status: 404 }
       );
     }
-    deleteLesson(lessonId);
+    deleteLesson(db, new Date(), { lessonId });
     return { success: true, field: "lesson" };
   }
 
