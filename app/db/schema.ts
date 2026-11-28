@@ -131,7 +131,12 @@ export const enrollments = sqliteTable(
     enrolledAt: text("enrolled_at")
       .notNull()
       .$defaultFn(() => new Date().toISOString()),
+    // Stamped the first time Progress reaches 100%. It stays set when lessons
+    // are added later.
     completedAt: text("completed_at"),
+    // Stamped the first time Progress reaches 50%, so halfway is sent at most
+    // once per Enrollment.
+    halfwayAt: text("halfway_at"),
   },
   (table) => [index("enrollments_course_idx").on(table.courseId)]
 );
@@ -330,9 +335,10 @@ export const comments = sqliteTable(
   "comments",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    lessonId: integer("lesson_id")
-      .notNull()
-      .references(() => lessons.id),
+    // Null once the lesson is deleted. Its comments are soft-deleted and
+    // detached rather than removed, so read Notifications about them still
+    // resolve to a deleted comment.
+    lessonId: integer("lesson_id").references(() => lessons.id),
     userId: integer("user_id")
       .notNull()
       .references(() => users.id),
@@ -424,5 +430,47 @@ export const notificationOutbox = sqliteTable(
   },
   (table) => [
     index("notification_outbox_unsent_idx").on(table.sentAt, table.failedAt),
+  ]
+);
+
+// An Instructor's Announcement of new or changed lessons to the Students
+// enrolled on their course. Sending one is the only way New material reaches
+// Students. `recipientCount` is the number of Students it notified.
+export const announcements = sqliteTable(
+  "announcements",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    courseId: integer("course_id")
+      .notNull()
+      .references(() => courses.id),
+    senderId: integer("sender_id")
+      .notNull()
+      .references(() => users.id),
+    note: text("note"),
+    sentAt: text("sent_at").notNull(),
+    recipientCount: integer("recipient_count").notNull(),
+  },
+  (table) => [index("announcements_course_idx").on(table.courseId)]
+);
+
+// The lessons an Announcement announced, snapshotted in course order.
+// `lessonId` has no foreign key on purpose: deleting a lesson keeps the row,
+// so a partly deleted Announcement still lists what it announced, and the
+// notifications module can tell when every announced lesson is gone.
+export const announcementLessons = sqliteTable(
+  "announcement_lessons",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    announcementId: integer("announcement_id")
+      .notNull()
+      .references(() => announcements.id),
+    lessonId: integer("lesson_id").notNull(),
+    lessonTitle: text("lesson_title").notNull(),
+    // 1-based position in course order at send time.
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    index("announcement_lessons_announcement_idx").on(table.announcementId),
+    index("announcement_lessons_lesson_idx").on(table.lessonId),
   ]
 );

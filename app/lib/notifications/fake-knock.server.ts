@@ -5,6 +5,7 @@ import {
 } from "./catalogue";
 import {
   KnockApiError,
+  type BulkArchiveRequest,
   type CancelRequest,
   type KnockTransport,
   type TriggerRequest,
@@ -17,7 +18,7 @@ import {
 // and recorded in `rejected`, never in `triggers`. So a test that asserts on
 // `triggers` also checks every payload. It can be scripted to fail.
 
-export type FakeOperation = "trigger" | "cancel";
+export type FakeOperation = "trigger" | "cancel" | "bulkArchive";
 
 export type FakeKnock = KnockTransport & {
   /** Accepted triggers, in the order Knock received them. Replays are not repeated. */
@@ -26,6 +27,8 @@ export type FakeKnock = KnockTransport & {
   readonly rejected: { request: TriggerRequest; reason: string }[];
   /** Accepted cancels, in the order Knock received them. */
   readonly cancels: CancelRequest[];
+  /** Bulk archives of Unread messages, in the order Knock received them. */
+  readonly bulkArchives: BulkArchiveRequest[];
   /**
    * Makes the next call to `operation` throw `error` instead (default: a 503).
    * Calls queue up: script several to fail several attempts in a row. Script
@@ -66,9 +69,11 @@ export function createFakeKnock(): FakeKnock {
   const triggers: TriggerRequest[] = [];
   const rejected: FakeKnock["rejected"] = [];
   const cancels: CancelRequest[] = [];
+  const bulkArchives: BulkArchiveRequest[] = [];
   const failures: Record<FakeOperation, KnockApiError[]> = {
     trigger: [],
     cancel: [],
+    bulkArchive: [],
   };
   const runsByIdempotencyKey = new Map<string, string>();
   let nextRunId = 1;
@@ -77,6 +82,7 @@ export function createFakeKnock(): FakeKnock {
     triggers,
     rejected,
     cancels,
+    bulkArchives,
 
     failNext(operation, error) {
       failures[operation].push(
@@ -131,6 +137,12 @@ export function createFakeKnock(): FakeKnock {
         );
       }
       cancels.push(request);
+    },
+
+    async bulkArchive(request) {
+      const failure = failures.bulkArchive.shift();
+      if (failure) throw failure;
+      bulkArchives.push(request);
     },
   };
 }

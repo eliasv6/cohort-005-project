@@ -8,7 +8,7 @@ import type { KnockConfig } from "./config.server";
 // fake-knock.server.ts. The drainer is the only caller.
 //
 // Each Knock operation the spec needs becomes one method here, added by the
-// ticket that first needs it: trigger and cancel (now), then bulk archive, list
+// ticket that first needs it: trigger, cancel and bulk archive (now), then list
 // Unread messages, archive by message ids, bulk read, and get/set preferences.
 // Add the method to the interface, to `knockTransport` and to the fake.
 
@@ -34,6 +34,16 @@ export type CancelRequest = {
   recipients: string[] | null;
 };
 
+/**
+ * Archives every recipient's Unread feed messages of one workflow whose
+ * trigger data matches `triggerData` (flat, string values). Filtering on
+ * Unread makes a repeat harmless, and a read message stays in history.
+ */
+export type BulkArchiveRequest = {
+  workflow: WorkflowKey;
+  triggerData: Record<string, string>;
+};
+
 export interface KnockTransport {
   trigger(request: TriggerRequest): Promise<TriggerResult>;
   /**
@@ -42,6 +52,8 @@ export interface KnockTransport {
    * and the drainer counts it as success.
    */
   cancel(request: CancelRequest): Promise<void>;
+  /** Archives Unread messages by workflow and trigger data. */
+  bulkArchive(request: BulkArchiveRequest): Promise<void>;
 }
 
 /**
@@ -119,6 +131,23 @@ export function knockTransport(config: KnockConfig): KnockTransport {
           cancellation_key: request.cancellationKey,
           recipients: request.recipients,
         });
+      } catch (error) {
+        throw toKnockApiError(error);
+      }
+    },
+
+    async bulkArchive(request) {
+      try {
+        // Asynchronous on Knock's side: it returns a queued bulk operation.
+        await knock.channels.bulk.updateMessageStatus(
+          config.feedChannelId,
+          "archive",
+          {
+            workflows: [request.workflow],
+            trigger_data: JSON.stringify(request.triggerData),
+            engagement_status: "unread",
+          }
+        );
       } catch (error) {
         throw toKnockApiError(error);
       }

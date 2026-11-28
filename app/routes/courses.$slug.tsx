@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, useFetcher, useSearchParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useFetcher, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/courses.$slug";
@@ -42,7 +42,7 @@ import { CourseImage } from "~/components/course-image";
 import { UserAvatar } from "~/components/user-avatar";
 import { Textarea } from "~/components/ui/textarea";
 import { data, isRouteErrorResponse } from "react-router";
-import { formatDuration, formatPrice } from "~/lib/utils";
+import { cn, formatDuration, formatPrice } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { resolveCountry } from "~/lib/country.server";
 import {
@@ -795,9 +795,21 @@ export default function CourseDetail({ loaderData }: Route.ComponentProps) {
   );
 }
 
+/** The hash that opens the rating, used by the course-completed Notification. */
+const RATE_HASH = "#rate";
+
 function RateCourse({ userRating }: { userRating: number | null }) {
   const fetcher = useFetcher<{ ok: boolean; error: string | null }>();
   const isSubmitting = fetcher.state !== "idle";
+  const { hash } = useLocation();
+  const isOpened = hash === RATE_HASH;
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpened) {
+      ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [isOpened]);
 
   // Show the star the user just clicked while the request is in flight.
   const pendingRating = fetcher.formData?.get("rating");
@@ -813,9 +825,21 @@ function RateCourse({ userRating }: { userRating: number | null }) {
   }, [fetcher.state, fetcher.data]);
 
   return (
-    <div className="border-t pt-4">
+    <div
+      id={RATE_HASH.slice(1)}
+      ref={ref}
+      className={cn(
+        "border-t pt-4",
+        isOpened &&
+          "-mx-2 rounded-md bg-amber-400/10 px-2 pb-2 ring-2 ring-amber-400/60"
+      )}
+    >
       <p className="mb-2 text-sm font-medium">
-        {userRating ? "Your rating" : "Rate this course"}
+        {userRating
+          ? "Your rating"
+          : isOpened
+            ? "How was it? Rate this course"
+            : "Rate this course"}
       </p>
       <fetcher.Form method="post">
         <StarRatingInput value={displayedRating} disabled={isSubmitting} />

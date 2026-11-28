@@ -12,6 +12,19 @@ import { knockTransport } from "./notifications/transport.server";
 
 // Event functions, one per Cadence action.
 export { questionPosted } from "./notifications/discussion.server";
+export {
+  announcedLessonDeleted,
+  announcementSent,
+  newMaterialRecipientIds,
+} from "./notifications/new-material.server";
+export {
+  lessonCompleted,
+  lessonsDeleted,
+} from "./notifications/progress.server";
+export {
+  refundRequestApproved,
+  refundRequestDeclined,
+} from "./notifications/refunds.server";
 
 // The catalogue: Cadence's contract with Knock.
 export {
@@ -41,6 +54,7 @@ export {
 export {
   KnockApiError,
   type CancelRequest,
+  type BulkArchiveRequest,
   type KnockTransport,
   type TriggerRequest,
 } from "./notifications/transport.server";

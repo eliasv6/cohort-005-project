@@ -154,11 +154,13 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   const question = getCommentById(parsed.data.commentId);
-  if (!question) {
+  // A Question whose lesson was deleted is detached from it (lessonId null).
+  if (!question || question.lessonId === null) {
     throw data("Question not found", { status: 404 });
   }
+  const { lessonId } = question;
 
-  const course = getCourseForLesson(question.lessonId);
+  const course = getCourseForLesson(lessonId);
   if (!course) {
     throw data("Course not found", { status: 404 });
   }
@@ -170,7 +172,7 @@ export async function action({ request }: Route.ActionArgs) {
   try {
     postComment(db, new Date(), {
       authorId: access.userId!,
-      lessonId: question.lessonId,
+      lessonId,
       parentId: question.id,
       body: parsed.data.body,
     });

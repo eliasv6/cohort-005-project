@@ -5,6 +5,7 @@ import {
   LessonProgressStatus,
 } from "~/db/schema";
 import type { Queryable } from "~/db/types";
+import * as notifications from "~/lib/notifications.server";
 
 // ─── Lesson progress and watch events ───
 // What a Student does on a lesson: opening it, marking it complete, and how
@@ -65,7 +66,10 @@ export function markLessonInProgress(
   });
 }
 
-/** Marks a lesson complete for the Student, as of `now`. */
+/**
+ * Marks a lesson complete for the Student, as of `now`, then re-checks their
+ * Progress on the course (halfway and Completed).
+ */
 export function completeLesson(
   db: Queryable,
   now: Date,
@@ -76,25 +80,26 @@ export function completeLesson(
   return db.transaction((tx) => {
     const existing = getLessonProgress(tx, input);
 
-    if (existing) {
-      return tx
-        .update(lessonProgress)
-        .set({ status: LessonProgressStatus.Completed, completedAt })
-        .where(eq(lessonProgress.id, existing.id))
-        .returning()
-        .get();
-    }
+    const progress = existing
+      ? tx
+          .update(lessonProgress)
+          .set({ status: LessonProgressStatus.Completed, completedAt })
+          .where(eq(lessonProgress.id, existing.id))
+          .returning()
+          .get()
+      : tx
+          .insert(lessonProgress)
+          .values({
+            userId: input.userId,
+            lessonId: input.lessonId,
+            status: LessonProgressStatus.Completed,
+            completedAt,
+          })
+          .returning()
+          .get();
 
-    return tx
-      .insert(lessonProgress)
-      .values({
-        userId: input.userId,
-        lessonId: input.lessonId,
-        status: LessonProgressStatus.Completed,
-        completedAt,
-      })
-      .returning()
-      .get();
+    notifications.lessonCompleted(tx, now, input);
+    return progress;
   });
 }
 

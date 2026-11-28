@@ -1,5 +1,15 @@
 import Database from "better-sqlite3";
-import { eq, gte, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -68,6 +78,8 @@ async function seed() {
   // seeded row would be sent to Knock on the next server start.
   sqlite.exec(`
     DROP TABLE IF EXISTS notification_outbox;
+    DROP TABLE IF EXISTS announcement_lessons;
+    DROP TABLE IF EXISTS announcements;
     DROP TABLE IF EXISTS comments;
     DROP TABLE IF EXISTS course_ratings;
     DROP TABLE IF EXISTS video_watch_events;
@@ -2813,6 +2825,82 @@ This course is still in draft while the cluster examples are rewritten against t
   }
 
   console.log(`Created ${watchEventRows.length} video watch events.`);
+
+  // ─── Announcements ───
+  // One past Announcement on course 1, so the editor's history isn't empty.
+  // Inserted directly, with no outbox rows: like the rest of the seed, it
+  // predates launch, so nothing reaches Knock.
+
+  const announcementSentAt = daysAgo(10);
+  const course1Lessons = db
+    .select({ id: schema.lessons.id, title: schema.lessons.title })
+    .from(schema.lessons)
+    .where(inArray(schema.lessons.id, course1LessonIds.slice(-2)))
+    .all();
+  const [announcement] = db
+    .insert(schema.announcements)
+    .values({
+      courseId: course1.id,
+      senderId: instructor1.id,
+      note: "Two refreshed lessons to finish the course.",
+      sentAt: announcementSentAt,
+      recipientCount: countRows(
+        schema.enrollments,
+        and(
+          eq(schema.enrollments.courseId, course1.id),
+          lte(schema.enrollments.enrolledAt, announcementSentAt)
+        )
+      ),
+    })
+    .returning()
+    .all();
+  db.insert(schema.announcementLessons)
+    .values(
+      course1LessonIds.slice(-2).map((lessonId, index) => ({
+        announcementId: announcement.id,
+        lessonId,
+        lessonTitle:
+          course1Lessons.find((lesson) => lesson.id === lessonId)?.title ??
+          "Lesson",
+        position: index + 1,
+      }))
+    )
+    .run();
+
+  console.log(`Created ${countRows(schema.announcements)} announcement.`);
+
+  // ─── Halfway and Completed ───
+  // Stamped silently from the seeded Progress (completions ÷ the course's
+  // lessons), so seeded Students don't get halfway or course-completed for a
+  // mark they passed before. Both use the latest completion's time.
+
+  sqlite.exec(`
+    WITH progress AS (
+      SELECT e.id AS enrollment_id,
+        (SELECT count(*) FROM lessons l JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = e.course_id) AS total,
+        (SELECT count(DISTINCT lp.lesson_id) FROM lesson_progress lp
+          JOIN lessons l ON l.id = lp.lesson_id
+          JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = e.course_id AND lp.user_id = e.user_id
+            AND lp.status = 'completed') AS done,
+        (SELECT max(lp.completed_at) FROM lesson_progress lp
+          JOIN lessons l ON l.id = lp.lesson_id
+          JOIN modules m ON m.id = l.module_id
+          WHERE m.course_id = e.course_id AND lp.user_id = e.user_id
+            AND lp.status = 'completed') AS latest
+      FROM enrollments e
+    )
+    UPDATE enrollments SET
+      halfway_at = coalesce(halfway_at, completed_at, (SELECT latest FROM progress
+        WHERE enrollment_id = enrollments.id AND total > 0 AND done * 2 >= total)),
+      completed_at = coalesce(completed_at, (SELECT latest FROM progress
+        WHERE enrollment_id = enrollments.id AND total > 0 AND done = total));
+  `);
+
+  console.log(
+    `Stamped ${countRows(schema.enrollments, isNotNull(schema.enrollments.halfwayAt))} halfway and ${countRows(schema.enrollments, isNotNull(schema.enrollments.completedAt))} Completed Enrollments.`
+  );
 
   // ─── Summary ───
 
