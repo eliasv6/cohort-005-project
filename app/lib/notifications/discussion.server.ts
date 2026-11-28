@@ -206,7 +206,7 @@ export function commentSoftDeleted(
     .from(comments)
     .where(eq(comments.id, input.commentId))
     .get();
-  if (!comment) throw new Error("Comment not found");
+  if (!comment) throw new Error("Question or Reply not found");
 
   if (comment.parentId === null) {
     enqueueBulkArchive(tx, now, {

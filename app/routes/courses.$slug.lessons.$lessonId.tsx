@@ -785,7 +785,7 @@ export async function action({ params, request }: Route.ActionArgs) {
         // by posting its id to this route.
         const existing = getCommentById(parsed.data.commentId);
         if (!existing || existing.lessonId !== lessonId) {
-          throw data("Comment not found", { status: 404 });
+          throw data("Question or Reply not found", { status: 404 });
         }
         editComment(db, new Date(), {
           commentId: parsed.data.commentId,
@@ -801,7 +801,7 @@ export async function action({ params, request }: Route.ActionArgs) {
       }
       const existing = getCommentById(parsed.data.commentId);
       if (!existing || existing.lessonId !== lessonId) {
-        throw data("Comment not found", { status: 404 });
+        throw data("Question or Reply not found", { status: 404 });
       }
       softDeleteComment(db, new Date(), {
         commentId: parsed.data.commentId,
