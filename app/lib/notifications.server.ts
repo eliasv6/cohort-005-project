@@ -16,6 +16,15 @@ export {
   questionPosted,
   replyPosted,
 } from "./notifications/discussion.server";
+export {
+  announcedLessonDeleted,
+  announcementSent,
+  newMaterialRecipientIds,
+} from "./notifications/new-material.server";
+export {
+  refundRequestApproved,
+  refundRequestDeclined,
+} from "./notifications/refunds.server";
 
 // The catalogue: Cadence's contract with Knock.
 export {
@@ -34,6 +43,7 @@ export {
 } from "./notifications/fake-knock.server";
 export {
   KnockApiError,
+  type BulkArchiveRequest,
   type KnockTransport,
   type TriggerRequest,
 } from "./notifications/transport.server";
