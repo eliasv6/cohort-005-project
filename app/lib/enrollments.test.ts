@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isLapsed } from "./enrollments";
+import { hasNoEnrollment } from "./enrollments";
 
-describe("isLapsed", () => {
+describe("hasNoEnrollment", () => {
   it("is false while the student still has an Enrollment", () => {
-    expect(isLapsed({ enrollmentId: 12 })).toBe(false);
+    expect(hasNoEnrollment({ enrollmentId: 12 })).toBe(false);
   });
 
   it("is true once the student's Enrollment has ended", () => {
-    expect(isLapsed({ enrollmentId: null })).toBe(true);
+    expect(hasNoEnrollment({ enrollmentId: null })).toBe(true);
   });
 });
