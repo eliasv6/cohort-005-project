@@ -48,6 +48,10 @@ export {
   signFeedToken,
   type FeedToken,
 } from "./notifications/feed-token.server";
+export {
+  getNotificationPreferences,
+  updateNotificationPreferences,
+} from "./notifications/preferences.server";
 export { markTabRead } from "./notifications/read-all.server";
 
 // The Platform Admin outbox page (/admin/notifications) and its nav count.
@@ -71,6 +75,7 @@ export {
   type CancelRequest,
   type BulkArchiveRequest,
   type BulkReadRequest,
+  type KnockCategoryPreferences,
   type KnockTransport,
   type TriggerRequest,
 } from "./notifications/transport.server";

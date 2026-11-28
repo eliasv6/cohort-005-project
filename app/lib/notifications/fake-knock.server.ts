@@ -8,7 +8,10 @@ import {
   type BulkArchiveRequest,
   type BulkReadRequest,
   type CancelRequest,
+  type KnockCategoryPreferences,
+  type KnockCategorySetting,
   type KnockTransport,
+  type KnockUser,
   type TriggerRequest,
 } from "./transport.server";
 
@@ -20,9 +23,24 @@ import {
 // `triggers` also checks every payload. It can be scripted to fail.
 //
 // It also keeps a small feed: each accepted trigger puts one message in each
-// recipient's feed, so tests can check what an archive leaves behind.
+// recipient's feed, so tests can check what an archive leaves behind. A
+// recipient who muted the type's category for the in-app feed gets no
+// message, unless the type overrides preferences.
+//
+// Preferences are modelled at their most destructive: a write replaces the
+// whole `categories` object. And a user Knock has never identified (no
+// trigger, no identify) has no preference set: reading one returns null, and
+// writing one is a 404. Neither is documented by Knock; the fake assumes the
+// worst so the module can't rely on the kinder reading.
 
-export type FakeOperation = "trigger" | "cancel" | "bulkArchive" | "bulkRead";
+export type FakeOperation =
+  | "trigger"
+  | "cancel"
+  | "bulkArchive"
+  | "bulkRead"
+  | "getCategoryPreferences"
+  | "setCategoryPreferences"
+  | "identifyUser";
 
 /** One recipient's copy of a triggered Notification. */
 export type FakeMessage = {
@@ -48,6 +66,18 @@ export type FakeKnock = KnockTransport & {
    * messages carry no insert time to compare with `olderThan`.
    */
   readonly bulkReads: BulkReadRequest[];
+  /** Accepted preference writes: the full `categories` sent, in order. */
+  readonly preferenceWrites: {
+    userId: string;
+    categories: KnockCategoryPreferences;
+  }[];
+  /** Users identified by `identifyUser`, in order (not inline identifies). */
+  readonly identifies: KnockUser[];
+  /**
+   * Sets a user's stored categories directly, as the Knock dashboard would,
+   * and marks the user identified. Not recorded in `preferenceWrites`.
+   */
+  seedPreferences(userId: string, categories: KnockCategoryPreferences): void;
   /** A recipient's messages that aren't archived, oldest first. */
   feed(recipientId: string): FakeMessage[];
   /** Marks every message in a recipient's feed read, as the Inbox would. */
@@ -95,11 +125,18 @@ export function createFakeKnock(): FakeKnock {
   const bulkArchives: BulkArchiveRequest[] = [];
   const bulkReads: BulkReadRequest[] = [];
   const messages: FakeMessage[] = [];
+  const preferenceWrites: FakeKnock["preferenceWrites"] = [];
+  const identifies: KnockUser[] = [];
+  const identified = new Set<string>();
+  const preferences = new Map<string, KnockCategoryPreferences>();
   const failures: Record<FakeOperation, KnockApiError[]> = {
     trigger: [],
     cancel: [],
     bulkArchive: [],
     bulkRead: [],
+    getCategoryPreferences: [],
+    setCategoryPreferences: [],
+    identifyUser: [],
   };
   const runsByIdempotencyKey = new Map<string, string>();
   let nextRunId = 1;
@@ -110,13 +147,30 @@ export function createFakeKnock(): FakeKnock {
       (message) => message.recipientId === recipientId && !message.archived
     );
 
+  /** Knock's evaluation for the in-app feed: anything unset is on. */
+  const feedAllowed = (recipientId: string, type: NotificationType) => {
+    if (type.overridesPreferences) return true;
+    const setting: KnockCategorySetting | undefined =
+      preferences.get(recipientId)?.[type.category];
+    if (setting === undefined) return true;
+    if (typeof setting === "boolean") return setting;
+    return setting.channel_types?.in_app_feed !== false;
+  };
+
   return {
     triggers,
     rejected,
     cancels,
     bulkArchives,
     bulkReads,
+    preferenceWrites,
+    identifies,
     feed,
+
+    seedPreferences(userId, categories) {
+      identified.add(userId);
+      preferences.set(userId, structuredClone(categories));
+    },
 
     readFeed(recipientId) {
       for (const message of feed(recipientId)) message.read = true;
@@ -155,7 +209,13 @@ export function createFakeKnock(): FakeKnock {
       const workflowRunId = `fake-run-${nextRunId++}`;
       runsByIdempotencyKey.set(request.idempotencyKey, workflowRunId);
       triggers.push(request);
+      // Recipients and actor are identified inline before the run.
+      for (const user of [...request.recipients, request.actor]) {
+        if (user) identified.add(user.id);
+      }
+      const type: NotificationType = notificationCatalogue[request.workflow];
       for (const recipient of request.recipients) {
+        if (!feedAllowed(recipient.id, type)) continue;
         messages.push({
           id: `fake-message-${nextMessageId++}`,
           workflow: request.workflow,
@@ -236,6 +296,34 @@ export function createFakeKnock(): FakeKnock {
       }
 
       bulkReads.push(request);
+    },
+
+    async getCategoryPreferences(userId) {
+      const failure = failures.getCategoryPreferences.shift();
+      if (failure) throw failure;
+      if (!identified.has(userId)) return null;
+      return structuredClone(preferences.get(userId) ?? {});
+    },
+
+    async setCategoryPreferences(userId, categories) {
+      const failure = failures.setCategoryPreferences.shift();
+      if (failure) throw failure;
+      if (!identified.has(userId)) {
+        throw new KnockApiError(`Fake Knock has no user "${userId}"`, {
+          status: 404,
+          code: "resource_missing",
+        });
+      }
+      preferenceWrites.push({ userId, categories: structuredClone(categories) });
+      preferences.set(userId, structuredClone(categories));
+      return structuredClone(categories);
+    },
+
+    async identifyUser(user) {
+      const failure = failures.identifyUser.shift();
+      if (failure) throw failure;
+      identifies.push(user);
+      identified.add(user.id);
     },
   };
 }
