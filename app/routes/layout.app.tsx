@@ -7,6 +7,7 @@ import {
   NotificationsNavItem,
   NotificationsRoot,
 } from "~/components/notifications";
+import { NotificationToasts } from "~/components/notification-toasts";
 import * as notifications from "~/lib/notifications.server";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
@@ -282,6 +283,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
           countries={countries}
         />
         <Toaster position="bottom-right" richColors closeButton />
+        <NotificationToasts />
       </div>
     </NotificationsRoot>
   );
