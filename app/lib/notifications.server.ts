@@ -39,6 +39,9 @@ export {
   refundRequestRaised,
 } from "./notifications/refunds.server";
 
+// The Motivation phase's launch backfill (scripts/backfill-motivation.ts).
+export { backfillMotivation } from "./notifications/backfill.server";
+
 // The catalogue: Cadence's contract with Knock.
 export {
   notificationCatalogue,
