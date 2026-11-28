@@ -45,14 +45,25 @@ export {
   type FeedToken,
 } from "./notifications/feed-token.server";
 
+// The Platform Admin outbox page (/admin/notifications) and its nav count.
+export {
+  countOutboxProblems,
+  discardOutboxRow,
+  listOutboxProblems,
+  retryOutboxRow,
+  type OutboxProblem,
+} from "./notifications/admin.server";
+
 // Delivery, and the seams tests use.
 export { drainOutbox, type DrainResult } from "./notifications/outbox.server";
 export {
   createFakeKnock,
   type FakeKnock,
+  type FakeOperation,
 } from "./notifications/fake-knock.server";
 export {
   KnockApiError,
+  type CancelRequest,
   type BulkArchiveRequest,
   type KnockTransport,
   type TriggerRequest,

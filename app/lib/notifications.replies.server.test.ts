@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { UserRole } from "~/db/schema";
 import { editComment, postComment, softDeleteComment } from "./comments.server";
+import { deleteLesson, deleteModule } from "./curriculum.server";
 import {
   createFakeKnock,
   drainOutbox,
@@ -569,6 +571,85 @@ describe("soft-deleting a Question", () => {
       `instructor-new-reply ${followUp.id}`,
     ]);
     expect(feed(base.user.id)).toEqual([`question-answered ${answer.id}`]);
+  });
+});
+
+describe("deleting the lesson a thread is on", () => {
+  it("archives the Unread Notifications about each comment it soft-deletes", async () => {
+    const ben = addUser("Ben");
+    for (const user of [base.user, ben]) enroll(user.id);
+    const question = ask(base.user.id);
+    const benReply = reply(ben.id, question.id);
+    const answer = reply(base.instructor.id, question.id);
+    await drainOutbox(db, LATER, knock);
+    expect(feed(base.instructor.id)).toEqual([`new-question ${question.id}`]);
+    expect(feed(base.user.id)).toEqual([
+      `new-reply ${benReply.id}`,
+      `question-answered ${answer.id}`,
+    ]);
+
+    deleteLesson(db, LATER, { lessonId });
+    await drainOutbox(db, LATER, knock);
+
+    expect(knock.bulkArchives).toEqual([
+      {
+        workflow: "new-question",
+        triggerData: { question_id: String(question.id) },
+      },
+      { workflow: null, triggerData: { reply_id: String(benReply.id) } },
+      { workflow: null, triggerData: { reply_id: String(answer.id) } },
+    ]);
+    for (const user of [base.user, ben, base.instructor]) {
+      expect(feed(user.id)).toEqual([]);
+    }
+  });
+
+  it("doesn't archive again for a comment that was already deleted", async () => {
+    enroll(base.user.id);
+    const question = ask(base.user.id);
+    const answer = reply(base.instructor.id, question.id);
+    softDeleteComment(db, NOW, {
+      commentId: answer.id,
+      actorId: base.instructor.id,
+      isStaff: true,
+    });
+    await drainOutbox(db, LATER, knock);
+    knock.bulkArchives.length = 0;
+
+    deleteLesson(db, LATER, { lessonId });
+    await drainOutbox(db, LATER, knock);
+
+    expect(knock.bulkArchives).toEqual([
+      {
+        workflow: "new-question",
+        triggerData: { question_id: String(question.id) },
+      },
+    ]);
+  });
+
+  it("archives them when the lesson goes with its module", async () => {
+    enroll(base.user.id);
+    const question = ask(base.user.id);
+    const answer = reply(base.instructor.id, question.id);
+    await drainOutbox(db, LATER, knock);
+    const { moduleId } = db
+      .select({ moduleId: schema.lessons.moduleId })
+      .from(schema.lessons)
+      .where(eq(schema.lessons.id, lessonId))
+      .get()!;
+
+    deleteModule(db, LATER, { moduleId });
+    await drainOutbox(db, LATER, knock);
+
+    expect(knock.bulkArchives).toEqual([
+      {
+        workflow: "new-question",
+        triggerData: { question_id: String(question.id) },
+      },
+      { workflow: null, triggerData: { reply_id: String(answer.id) } },
+    ]);
+    expect(feed(base.user.id)).toEqual([]);
+    expect(feed(base.instructor.id)).toEqual([]);
   });
 });
 
