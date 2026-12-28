@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { MAX_NOTE_LENGTH } from "~/lib/notes";
 import { draftOf, type NoteDraft } from "./lib/draft";
 
 export type { NoteDraft, NoteDraftStatus } from "./lib/draft";
@@ -13,3 +15,18 @@ export function describeNoteDraft(
 ): NoteDraft {
   return draftOf(draft, savedBody);
 }
+
+/**
+ * The save-note form, parsed at the edge. It trims the body and enforces the
+ * same limit `describeNoteDraft` counts against.
+ */
+export const saveNoteSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Write something before saving your note.")
+    .max(
+      MAX_NOTE_LENGTH,
+      `Your note is over ${MAX_NOTE_LENGTH.toLocaleString("en")} characters, so it was not saved.`
+    ),
+});
