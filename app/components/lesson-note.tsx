@@ -18,8 +18,12 @@ export type SavedNote = { body: string; updatedAt: string } | null;
 export function LessonNote({ note }: { note: SavedNote }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const [body, setBody] = useState(note?.body ?? "");
+  const [submittedBody, setSubmittedBody] = useState<string | null>(null);
   const isSaving = fetcher.state !== "idle";
-  const serverError = isSaving ? undefined : fetcher.data?.error;
+  // The server's error describes the text it was sent; once the Student edits
+  // the box, the draft status describes it better.
+  const serverError =
+    isSaving || body !== submittedBody ? undefined : fetcher.data?.error;
   const draft = describeNoteDraft(body, note?.body ?? null);
 
   return (
@@ -27,7 +31,11 @@ export function LessonNote({ note }: { note: SavedNote }) {
       <CardContent>
         <NoteHeader />
 
-        <fetcher.Form method="post" className="space-y-2">
+        <fetcher.Form
+          method="post"
+          className="space-y-2"
+          onSubmit={() => setSubmittedBody(body)}
+        >
           <input type="hidden" name="intent" value="save-note" />
           <Textarea
             name="body"
