@@ -169,7 +169,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         </div>
 
         {topCategories.length > 0 && (
-          <div className="hidden rounded-xl border border-border bg-card p-6 shadow-sm lg:block">
+          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Browse by category
             </p>
@@ -177,7 +177,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               {topCategories.map((category) => (
                 <li key={category.slug}>
                   <Link
-                    to={`/courses?category=${category.slug}`}
+                    to={`/courses?category=${encodeURIComponent(category.slug)}`}
                     className="group flex items-center justify-between gap-4 py-4"
                   >
                     <span className="font-medium group-hover:text-primary">
@@ -220,7 +220,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-6 pt-20">
+      <section className="mx-auto max-w-6xl px-6 py-20">
         <h2 className="text-3xl font-bold tracking-tight">How it works</h2>
         <ol className="mt-10 grid grid-cols-1 gap-10 sm:grid-cols-3">
           {[
@@ -249,7 +249,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       </section>
 
       {featuredCourses.length > 0 && (
-        <section className="mx-auto max-w-6xl px-6 py-20">
+        <section className="mx-auto max-w-6xl px-6 pb-20">
           <div className="mb-10 flex items-end justify-between">
             <div>
               <h2 className="text-3xl font-bold tracking-tight">
@@ -296,7 +296,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                     </span>
                     <span className="flex items-center gap-1">
                       <BookOpen className="size-3" />
-                      {course.lessonCount} lessons
+                      {course.lessonCount}{" "}
+                      {course.lessonCount === 1 ? "lesson" : "lessons"}
                     </span>
                   </CardFooter>
                 </Card>
