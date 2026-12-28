@@ -3,11 +3,7 @@ import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { CourseStatus } from "~/db/schema";
 import { markdown } from "~/lib/text";
-import {
-  createLanding,
-  FEATURED_COURSE_LIMIT,
-  TOP_CATEGORY_LIMIT,
-} from "../index.server";
+import { createLanding } from "../index.server";
 
 let db: TestDb;
 let instructorId: number;
@@ -80,6 +76,10 @@ function addCategory(name: string) {
     .get();
 }
 
+function setEveryCourseStatus(status: CourseStatus) {
+  db.update(schema.courses).set({ status }).run();
+}
+
 function landingPage() {
   return createLanding(db).get();
 }
@@ -95,7 +95,6 @@ describe("featuredCourses", () => {
 
     const titles = landingPage().featuredCourses.map((c) => c.title);
 
-    expect(FEATURED_COURSE_LIMIT).toBe(3);
     expect(titles).toEqual(["Newest", "Newer", "Middle"]);
   });
 
@@ -146,7 +145,7 @@ describe("featuredCourses", () => {
   });
 
   it("is empty when nothing is published", () => {
-    db.update(schema.courses).set({ status: CourseStatus.Draft }).run();
+    setEveryCourseStatus(CourseStatus.Draft);
 
     expect(landingPage().featuredCourses).toEqual([]);
   });
@@ -182,7 +181,6 @@ describe("topCategories", () => {
       addCourse(`Course ${i}`, { inCategory: addCategory(`Cat${i}`).id });
     }
 
-    expect(TOP_CATEGORY_LIMIT).toBe(5);
     expect(landingPage().topCategories).toHaveLength(5);
   });
 });
@@ -195,11 +193,15 @@ describe("totals", () => {
     expect(landingPage().totalCourses).toBe(6);
   });
 
-  it("counts every category", () => {
-    addCategory("Design");
-    addCategory("Data");
+  it("counts only categories with a published course", () => {
+    const design = addCategory("Design");
+    addCourse("Design 1", { inCategory: design.id });
+    addCourse("Design 2", { inCategory: design.id });
+    const drafts = addCategory("Drafts");
+    addCourse("Draft", { inCategory: drafts.id, status: CourseStatus.Draft });
+    addCategory("Empty");
 
-    expect(landingPage().totalCategories).toBe(3);
+    expect(landingPage().totalCategories).toBe(2);
   });
 
   it("counts lessons in published courses only", () => {
@@ -211,10 +213,12 @@ describe("totals", () => {
   });
 
   it("is all zeros on an empty catalogue", () => {
-    db.update(schema.courses).set({ status: CourseStatus.Archived }).run();
+    addLessons(baseCourseId, [2]);
+    setEveryCourseStatus(CourseStatus.Archived);
 
     expect(landingPage()).toMatchObject({
       totalCourses: 0,
+      totalCategories: 0,
       totalLessons: 0,
     });
   });

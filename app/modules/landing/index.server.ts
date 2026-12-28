@@ -2,7 +2,6 @@ import { db } from "~/db";
 import { getLandingPage, type Db } from "./lib/landing";
 
 export type { FeaturedCourse, LandingPage, TopCategory } from "./lib/landing";
-export { FEATURED_COURSE_LIMIT, TOP_CATEGORY_LIMIT } from "./lib/landing";
 
 /**
  * The landing page (`/`) bound to a database. The app uses `landing`, which

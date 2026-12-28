@@ -1,4 +1,4 @@
-import { count, desc, eq, inArray } from "drizzle-orm";
+import { count, countDistinct, desc, eq, inArray } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "~/db/schema";
 import { CourseStatus } from "~/db/schema";
@@ -35,6 +35,9 @@ export type LandingPage = {
 
 const { courses, categories, users, modules, lessons } = schema;
 
+// Drafts and archived courses never appear on the landing page and never count.
+const isPublished = eq(courses.status, CourseStatus.Published);
+
 function getFeaturedCourses(db: Db): FeaturedCourse[] {
   const rows = db
     .select({
@@ -49,7 +52,7 @@ function getFeaturedCourses(db: Db): FeaturedCourse[] {
     .from(courses)
     .innerJoin(users, eq(courses.instructorId, users.id))
     .innerJoin(categories, eq(courses.categoryId, categories.id))
-    .where(eq(courses.status, CourseStatus.Published))
+    .where(isPublished)
     .orderBy(desc(courses.createdAt), desc(courses.id))
     .limit(FEATURED_COURSE_LIMIT)
     .all();
@@ -82,7 +85,7 @@ function getTopCategories(db: Db): TopCategory[] {
     .select({ name: categories.name, slug: categories.slug, courseCount })
     .from(categories)
     .innerJoin(courses, eq(courses.categoryId, categories.id))
-    .where(eq(courses.status, CourseStatus.Published))
+    .where(isPublished)
     .groupBy(categories.id)
     .orderBy(desc(courseCount), categories.name)
     .limit(TOP_CATEGORY_LIMIT)
@@ -90,15 +93,18 @@ function getTopCategories(db: Db): TopCategory[] {
 }
 
 function countPublishedCourses(db: Db) {
-  return db
-    .select({ value: count() })
-    .from(courses)
-    .where(eq(courses.status, CourseStatus.Published))
-    .all()[0].value;
+  return db.select({ value: count() }).from(courses).where(isPublished).all()[0]
+    .value;
 }
 
-function countCategories(db: Db) {
-  return db.select({ value: count() }).from(categories).all()[0].value;
+// Only categories a visitor could browse, so the total agrees with the
+// category list beside it.
+function countBrowsableCategories(db: Db) {
+  return db
+    .select({ value: countDistinct(courses.categoryId) })
+    .from(courses)
+    .where(isPublished)
+    .all()[0].value;
 }
 
 function countPublishedLessons(db: Db) {
@@ -107,7 +113,7 @@ function countPublishedLessons(db: Db) {
     .from(lessons)
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
     .innerJoin(courses, eq(modules.courseId, courses.id))
-    .where(eq(courses.status, CourseStatus.Published))
+    .where(isPublished)
     .all()[0].value;
 }
 
@@ -116,7 +122,7 @@ export function getLandingPage(db: Db): LandingPage {
     featuredCourses: getFeaturedCourses(db),
     topCategories: getTopCategories(db),
     totalCourses: countPublishedCourses(db),
-    totalCategories: countCategories(db),
+    totalCategories: countBrowsableCategories(db),
     totalLessons: countPublishedLessons(db),
   };
 }
